@@ -1,68 +1,86 @@
-# I Ching Divination Card Drawing System
+# 易靈子：六十四卦抽卡 LINE 機器人
 
-A mystical divination application that combines the ancient wisdom of the I Ching (Book of Changes) with spiritual animal guides. This system randomly draws from the complete 64 hexagrams of the I Ching along with corresponding spirit animals to provide guidance and insight.
+選一位智者，問一個問題，抽一張卦。易靈子從六十四卦隨機抽出一張卡片，交給 AI 用智者的口吻解讀。
 
-## Features
+> 占卜僅供娛樂與自我反思，不能取代醫療、法律或投資建議。
 
-- **Complete 64 Hexagram System**: Full implementation of all I Ching hexagrams with traditional meanings
-- **Spirit Animal Integration**: Each divination includes a mystical creature companion that adds deeper symbolic meaning
-- **AI-Powered Interpretations**: Leverages OpenRouter AI models to provide personalized and contextual readings
-- **Google Apps Script Backend**: Built on Google Sheets and Apps Script for reliable cloud-based functionality
-- **Random Draw Mechanism**: Authentic randomization system for genuine divination experience
+## 功能
 
-## How It Works
+| 指令 | 作用 |
+|---|---|
+| `/召喚` | 選擇智者，每位的解卦口吻不同 |
+| `/抽卡 問題` | 簡短解讀，每日免費 3 次（次數可調） |
+| `/進階 問題` | 完整解讀：卦象、行動建議、鼓勵、注意事項，每次 1 點 |
+| `/紀錄` | 最近 5 次抽卡，只在一對一聊天提供 |
+| `/點數` | 查看餘額 |
+| `/說明` | 指令一覽 |
 
-1. The system randomly selects one of the 64 I Ching hexagrams
-2. A corresponding spirit animal is chosen to accompany the reading
-3. AI analysis through OpenRouter provides detailed interpretation combining both elements
-4. Users receive comprehensive guidance blending ancient Chinese wisdom with animal symbolism
+一對一聊天可以省略斜線。群組裡只回應斜線指令，不插話。
 
-## Technology Stack
+## 架構
 
-- **Google Apps Script**: Core application logic and API integration
-- **Google Sheets**: Data storage for hexagrams and spirit animals
-- **OpenRouter API**: AI model integration for intelligent interpretations
-- **I Ching Traditional System**: Authentic 64-hexagram divination framework
+```
+LINE → Google Apps Script → AI（OpenRouter，或直連 Gemini）
+              ↕
+        Google 試算表（卡片、卡片模板、參數、點數、紀錄）
+```
 
-## Purpose
+不需要主機。改文案、模型或卡片版型都只要改試算表，不用重新部署。
 
-This project bridges ancient Eastern philosophy with modern AI technology, creating a unique digital oracle that respects traditional divination practices while providing accessible, meaningful guidance for contemporary users seeking wisdom and direction.
+## 設計重點
 
----
+- **AI 會失敗，流程不能跟著失敗**：依序嘗試多個模型，忙線、下架、空白或外露英文思考過程的回答都會換下一個。
+- **先送達才扣點**：順序固定是「解讀成功 → LINE 送達 → 扣次數或點數」。
+- **卡片被退件就改送文字**：LINE 拒收卡片時，用戶仍會收到純文字結果。
+- **省推播則數**：等待時顯示動畫，結果用回覆送出，逾時才用推播。
+- **防公式注入**：用戶輸入寫進試算表前會先處理，不會被當成公式執行。
+- **求助訊號優先**：偵測到自傷相關字句時不占卜，改提供求助專線，且不記錄內容。
 
-*Combine the timeless wisdom of the I Ching with the power of AI for personalized spiritual guidance.*
+## 安裝
 
+1. 建立 Google 試算表，準備下列分頁。
+2. 在試算表開啟「擴充功能 → Apps Script」，貼上 `apps-script/Bot.gs` 和 `Config.example.gs`，填入試算表 ID。
+3. 部署為網頁應用程式：執行身分「我」，存取權「任何人」。
+4. 把部署網址填到 LINE Developers 的 Webhook URL，並開啟 Use webhook。
+5. 用瀏覽器開部署網址，看到 `version` 就代表上線成功。
 
-# 易經抽卡占卜系統
+**試算表含有金鑰，分享權限請設為「限制」。**
 
-結合古老易經智慧與靈獸指引的神秘占卜應用程式。本系統從完整的易經64卦中隨機抽取卦象，並搭配相應的靈獸夥伴，為使用者提供指引與洞察。
+| 分頁 | 欄位 |
+|---|---|
+| `Parameters` | A 欄名稱、B 欄值，見下表 |
+| `64Cards` | 卦序、卦名、卦象、靈獸、象徵、正位寓意、逆位寓意…，M 欄為圖片網址 |
+| `FlexTemplate` | A 欄模板名稱（`card_template`、`paid_template`）、D 欄 JSON，範本在 `apps-script/templates/` |
+| `UserPoints` | userId、points、freeTodayUsed、freeDate |
+| `UserPreferences` | UserId、PreferredAgent、LastUpdated |
+| `Logs` | 執行紀錄，由程式寫入 |
 
-## 主要特色
+| 參數 | 說明 |
+|---|---|
+| `LINE_CHANNEL_ACCESS_TOKEN` | LINE 頻道權杖 |
+| `OPENROUTER_API_KEY` | OpenRouter 金鑰 |
+| `FREE_MODELS` | 模型清單，逗號分隔，依序嘗試 |
+| `GEMINI_API_KEY` | 選填。填了就優先直連 Gemini，比免費模型穩定，會產生費用 |
+| `GEMINI_MODEL` | 選填，預設 `gemini-3.1-flash-lite` |
+| `FREE_DAILY`、`PAID_PER_READ` | 每日免費次數、進階占卜點數 |
+| `AI_AGENT_1_NAME`、`_PERSONALITY`、`_EMOJI`、`_PORTRAIT`、`_Intro` | 智者設定，編號 1 到 10 |
+| `PAYMENT_URL` | 選填。沒填就不顯示儲值方案 |
 
-- **完整64卦系統**：涵蓋所有易經卦象及其傳統涵義的完整實作
-- **靈獸系統整合**：每次占卜都包含一隻神秘靈獸，增添更深層的象徵意義
-- **AI智能解讀**：透過OpenRouter AI模型提供個人化且具情境脈絡的解讀
-- **Google Apps Script後端**：基於Google試算表與Apps Script建構，確保雲端服務的穩定性
-- **隨機抽取機制**：真實的隨機化系統，提供正統的占卜體驗
+## 測試
 
-## 運作原理
+```
+node tests/bot.test.js
+```
 
-1. 系統隨機選取64卦中的其中一卦
-2. 選擇相應的靈獸夥伴陪伴此次解讀
-3. 透過OpenRouter進行AI分析，結合卦象與靈獸提供詳細解釋
-4. 使用者獲得融合古代中華智慧與動物象徵學的全面指引
+用模擬的 LINE、試算表與 AI 執行，不需要金鑰。
 
-## 技術架構
+## 已知限制
 
-- **Google Apps Script**：核心應用邏輯與API整合
-- **Google 試算表**：卦象與靈獸資料儲存
-- **OpenRouter API**：智能解讀的AI模型整合
-- **易經傳統系統**：正統64卦占卜架構
+- Apps Script 讀不到 LINE 的簽章標頭，無法驗證訊息確實來自 LINE。
+- 免費模型仍可能全部忙線；這時會保留卦義，並且不扣次數。
+- 根目錄的 `app.py` 是 2025 年的 Render 試作，目前沒有使用。
 
-## 專案宗旨
+## 版本
 
-本專案連結古代東方哲學與現代AI技術，創造出獨特的數位神諭系統。在尊重傳統占卜實踐的同時，為當代尋求智慧與方向指引的使用者提供易於接近且富有意義的指導。
-
----
-
-*結合易經千年智慧與AI科技力量，為您提供個人化的心靈指引。*
+- **v3.0.0**（2026-12-22）：多模型重試、送達才扣點、卡片重新設計、紀錄與說明指令、群組模式、輸入防護。
+- **v2**（2026-04）：點數制、智者選擇、卡片模板。
