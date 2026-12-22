@@ -10,7 +10,7 @@ function mk(o={}){
  const ctx={console,Logger:{log(m){calls.push(['LOG',m])}},SHEET_ID:'x',SpreadsheetApp:{openById:()=>({getSheetByName:sh}),flush(){}},
   LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},CacheService:{getScriptCache:()=>({get:k=>cache[k],put:(k,v)=>cache[k]=v})},
   Utilities:{sleep(){},formatDate:(d,z,f)=>f.startsWith('yyyy')?new Date(d).toISOString().slice(0,10):'12/22 21:00'},
-  ContentService:{MimeType:{JSON:1},createTextOutput:s=>({s,setMimeType(){return this}})},
+  HtmlService:{createHtmlOutput:s=>({s})},ContentService:{MimeType:{JSON:1},createTextOutput:s=>({s,setMimeType(){return this}})},
   UrlFetchApp:{fetch:(u,q)=>{const p=JSON.parse(q.payload);calls.push([u.split('/').slice(-1)[0],p,u]);
    const r=/completions/.test(u)?(o.ai||good)(p,calls):(o.line?o.line(u,p):[200,{}]);return{getResponseCode:()=>r[0],getContentText:()=>JSON.stringify(r[1])}}}};
  vm.createContext(ctx);vm.runInContext(fs.readFileSync(path+'Bot.gs','utf8'),ctx);

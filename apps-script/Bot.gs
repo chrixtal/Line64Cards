@@ -5,7 +5,7 @@
  * 卡片、模板、參數、點數、紀錄都放在同一份 Google 試算表
  */
 
-const BOT_VERSION = '3.0.0';
+const BOT_VERSION = '3.0.1';
 
 // ═══════════════════════════════════════════════════════
 // 常數與設定
@@ -907,8 +907,9 @@ function generateAgentConfirmMessage(agent, params) {
 // ═══════════════════════════════════════════════════════
 
 
+/** 用 HtmlService 才會直接回 200；ContentService 會先轉址（302），LINE 會判定為錯誤 */
 function okResponse() {
-  return ContentService.createTextOutput(JSON.stringify({ status: 'OK' }));
+  return HtmlService.createHtmlOutput('OK');
 }
 
 
