@@ -44,4 +44,14 @@ b=mk();b.say('/抽卡 a',undefined,'same');ok(b.say('/抽卡 a',undefined,'same'
 b=mk({params:[['GEMINI_API_KEY','g']]});b.say('/抽卡 a');let g=b.calls.find(c=>c[0]=='completions');ok(/googleapis/.test(g[2])&&!('reasoning'in g[1]),'gemini');
 b.ctx.doPost({postData:{contents:'{"events":[]}'}});b.calls.length=0;b.ctx.doPost({postData:{contents:JSON.stringify({events:[{type:'follow',replyToken:'r',source:{userId:'U9'}}]})}});ok(b.calls.some(c=>c[0]=='reply'),'follow');
 ok(b.ctx.shortName('Sherlock Holmes (福爾摩斯)')=='福爾摩斯'&&b.ctx.shortName('赫莉奧朵拉 (Heliodora) - 星辰使者')=='赫莉奧朵拉','names');
+const GK={params:[['GEMINI_API_KEY','g']]},urls=b=>b.calls.filter(c=>c[0]=='completions').map(c=>c[2]),J=JSON.stringify;
+b=mk(GK);r=b.say('/歡樂模式');ok(r[0][1].messages[0].text.includes('已切換到😄 歡樂模式')&&b.sheets.UserPreferences[1][7]=='fun'&&b.sheets.UserPreferences[1][1]=='agent1','fun on, agent kept');
+r=b.say('/抽卡 a');ok(urls(b).length==1&&/openrouter/.test(urls(b)[0]),'fun skips gemini');ok(J(r).includes('😄 歡樂模式・m1（免費）'),'footnote on card');ok(b.sheets.UserPoints[1][2]==1,'fun still counts');
+ok(b.say('/模式')[0][1].messages[0].text.includes('目前是😄'),'show mode');b.say('/召喚');b.say('/選擇 甘道夫');ok(b.sheets.UserPreferences[1][7]=='fun','mode survives agent change');
+b.say('/標準模式');r=b.say('/抽卡 a');ok(/googleapis/.test(urls(b)[0])&&J(r).includes('🔮 標準模式・gemini-3.1-flash-lite'),'standard uses gemini');
+b=mk({...GK,ai:p=>/^gemini/.test(p.model)?[429,{error:{message:'x'}}]:good(p)});r=b.say('/抽卡 a');ok(J(r).includes('🔮 標準模式・m1（免費）'),'label shows actual fallback model');
+b=mk({nopref:1});b.say('歡樂模式');ok(b.sheets.UserPreferences[1][7]=='fun','new user, no slash');ok(b.say('/模式',{type:'group',groupId:'G',userId:'U1'}).length==1&&b.say('歡樂',{type:'group',groupId:'G',userId:'U1'}).length==0,'group');
+ok(mk().say('/標準模式')[0][1].messages[0].text.includes('還沒開通'),'no key is stated');b=mk({ai:()=>[429,{error:{message:'x'}}]});r=b.say('/抽卡 a');ok(J(r).includes('🔮 標準模式')&&!J(r).includes('標準模式・'),'failure has no model');
+ok(b.ctx.withQuickReply({}).quickReply.items.every(i=>i.action.label.length<=20),'labels');
+
 console.log(n+' tests, '+bad+' failed');

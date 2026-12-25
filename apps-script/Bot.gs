@@ -5,7 +5,7 @@
  * 卡片、模板、參數、點數、紀錄都放在同一份 Google 試算表
  */
 
-const BOT_VERSION = '3.0.1';
+const BOT_VERSION = '3.1.0';
 
 // ═══════════════════════════════════════════════════════
 // 常數與設定
@@ -283,6 +283,25 @@ function getUserPreference(userId) {
   }
 }
 
+/** 模式存在 UserPreferences 的 H 欄：'fun' 是歡樂模式，空白是標準模式 */
+function getUserMode(userId) {
+  const row = book().getSheetByName(SHEET_NAMES.USERS).getDataRange().getValues().slice(1).find(r => r[0] === userId);
+  return row && row[7] === 'fun' ? 'fun' : '';
+}
+
+function setUserMode(userId, mode) {
+  try {
+    const sheet = book().getSheetByName(SHEET_NAMES.USERS);
+    const index = sheet.getDataRange().getValues().findIndex((r, i) => i > 0 && r[0] === userId);
+    if (index > 0) sheet.getRange(index + 1, 8).setValue(mode);
+    else sheet.appendRow([userId, '', new Date(), '', '', '', '', mode]);
+    return true;
+  } catch (err) {
+    logToSheet(userId, '', 'setUserMode Error', '', '', '', '', err.message, 'none');
+    return false;
+  }
+}
+
 function setUserPreference(userId, agentKey, displayName, pictureUrl, statusMessage) {
   try {
     const sheet = book().getSheetByName(SHEET_NAMES.USERS);
@@ -397,6 +416,16 @@ function handleEvent(event, agents, params) {
     case '紀錄':
       send(ctx, [withQuickReply(generateHistoryMessage(ctx))], text, '紀錄', params);
       return;
+    case '歡樂模式':
+    case '標準模式': {
+      const saved = setUserMode(ctx.userId, cmd.name === '歡樂模式' ? 'fun' : '');
+      send(ctx, [saved ? generateModeMessage(ctx, params, true)
+                       : { type: 'text', text: '模式沒有切換成功，請稍後再試。' }], text, '模式', params);
+      return;
+    }
+    case '模式':
+      send(ctx, [generateModeMessage(ctx, params, false)], text, '模式', params);
+      return;
     case '說明':
       send(ctx, [withQuickReply(generateHelpMessage(params, false))], text, '說明', params);
       return;
@@ -414,6 +443,7 @@ const COMMANDS = {
   '召喚': '召喚', '設定': '召喚', '選擇': '選擇',
   '抽卡': '抽卡', '進階占卜': '進階', '進階': '進階',
   '點數': '點數', '捐獻': '點數', '付費': '點數', '儲值': '點數',
+  '歡樂模式': '歡樂模式', '歡樂': '歡樂模式', '標準模式': '標準模式', '標準': '標準模式', '模式': '模式',
   '紀錄': '紀錄', '記錄': '紀錄', '說明': '說明', '幫助': '說明', 'help': '說明'
 };
 
@@ -490,15 +520,17 @@ function handleDivination(ctx, userMessage, rawQuestion, mode, agents, params) {
 
   showLoading(ctx, params);
   const card = drawCard(params);
-  const ai   = getAIInterpretation(question, card, agent, mode, params);
+  const isFun = getUserMode(ctx.userId) === 'fun';
+  const ai   = getAIInterpretation(question, card, agent, mode, params, isFun);
+  const footnote = (isFun ? '😄 歡樂模式' : '🔮 標準模式') + (ai.ok ? '・' + modelLabel(ai.model) : '');
   const text = ai.ok ? ai.text : fallbackInterpretation(agent, card.卦義, isPaid);
 
   const templates = getFlexTemplates();
-  const flex = (isPaid && renderFlexCardWithInterpretation('paid_template', card, question, agent, text, templates))
-            || renderFlexCardWithInterpretation('card_template', card, question, agent, text, templates);
+  const flex = (isPaid && renderFlexCardWithInterpretation('paid_template', card, question, agent, text, templates, footnote))
+            || renderFlexCardWithInterpretation('card_template', card, question, agent, text, templates, footnote);
   const plain = [{
     type: 'text',
-    text: `${agent.emoji} ${agent.name}\n第 ${card.序號} 卦 ${card.卦名}（${card.正逆位}）\n${card.卦義}\n\n${text}`
+    text: `${agent.emoji} ${agent.name}\n第 ${card.序號} 卦 ${card.卦名}（${card.正逆位}）\n${card.卦義}\n\n${text}\n\n${footnote}`
   }];
 
   const remaining = useFree ? freeLeft - 1 : points - cost;
@@ -524,7 +556,7 @@ function handleDivination(ctx, userMessage, rawQuestion, mode, agents, params) {
  * 取得 AI 解讀。回傳 { ok, text, model }。
  * 依序嘗試各模型：忙線、下架、空白回答或非中文回答都換下一個。
  */
-function getAIInterpretation(question, card, agent, mode, params) {
+function getAIInterpretation(question, card, agent, mode, params, isFun) {
   const isPaid = mode === 'paid';
 
   const freePrompt = `
@@ -558,7 +590,8 @@ function getAIInterpretation(question, card, agent, mode, params) {
 只輸出解卦內容，不要說明思考過程。涉及健康、法律或投資時，提醒對方請教專業人士，不要斷言結果。
 `;
 
-  const models  = (params.GEMINI_API_KEY ? [params.GEMINI_MODEL || 'gemini-3.1-flash-lite'] : [])
+  // 歡樂模式只用 FREE_MODELS；標準模式有 Gemini 金鑰時優先用 Gemini，失敗才退回免費模型
+  const models  = (params.GEMINI_API_KEY && !isFun ? [params.GEMINI_MODEL || 'gemini-3.1-flash-lite'] : [])
     .concat(agent.model, params.FREE_MODELS).filter((m, i, all) => m && all.indexOf(m) === i);
   const started = Date.now();
 
@@ -960,10 +993,34 @@ function showLoading(ctx, params) {
 
 function withQuickReply(message) {
   message.quickReply = {
-    items: [['🎴 抽卡', '/抽卡'], ['📜 紀錄', '/紀錄'], ['🏛️ 換智者', '/召喚'], ['🌟 點數', '/點數'], ['❓ 說明', '/說明']]
+    items: [['🎴 抽卡', '/抽卡'], ['📜 紀錄', '/紀錄'], ['🏛️ 換智者', '/召喚'], ['🎛️ 模式', '/模式'], ['🌟 點數', '/點數'], ['❓ 說明', '/說明']]
       .map(([label, text]) => ({ type: 'action', action: { type: 'message', label, text } }))
   };
   return message;
+}
+
+/** 'google/gemma-4-31b-it:free' → 'gemma-4-31b-it（免費）' */
+function modelLabel(model) {
+  const id = String(model || '');
+  return id.split('/').pop().replace(/:free$/, '') + (/:free$/.test(id) ? '（免費）' : '');
+}
+
+function generateModeMessage(ctx, params, switched) {
+  const isFun = getUserMode(ctx.userId) === 'fun';
+  const detail = isFun
+    ? '只使用免費模型，忙線時會比較慢，文筆也可能忽好忽壞。'
+    : params.GEMINI_API_KEY
+      ? '優先使用付費模型，解讀比較穩定。'
+      : '付費模型還沒開通，目前和歡樂模式一樣使用免費模型。';
+  return {
+    type: 'text',
+    text: `${switched ? '已切換到' : '目前是'}${isFun ? '😄 歡樂模式' : '🔮 標準模式'}\n${detail}\n\n` +
+          '每次解卦的最下面會標出實際使用的模型。次數和點數的算法兩種模式相同。',
+    quickReply: {
+      items: [isFun ? ['🔮 標準模式', '/標準模式'] : ['😄 歡樂模式', '/歡樂模式'], ['🎴 抽卡', '/抽卡']]
+        .map(([label, text]) => ({ type: 'action', action: { type: 'message', label, text } }))
+    }
+  };
 }
 
 function generateHelpMessage(params, isWelcome) {
@@ -971,7 +1028,7 @@ function generateHelpMessage(params, isWelcome) {
     type: 'text',
     text: (isWelcome ? '🔮 歡迎來到易靈子！先用「/召喚」選一位智者，再把心裡的問題交給六十四卦。\n\n' : '📌 易靈子使用說明\n\n') +
           `/召喚　選擇智者\n/抽卡 問題　簡短解讀，每日免費 ${params.FREE_DAILY} 次\n` +
-          `/進階 問題　完整解讀，每次 ${params.PAID_PER_READ} 點\n/紀錄　最近 5 次抽卡\n/點數　查看餘額\n\n` +
+          `/進階 問題　完整解讀，每次 ${params.PAID_PER_READ} 點\n/紀錄　最近 5 次抽卡\n/歡樂模式　只用免費模型\n/標準模式　優先用較穩定的模型\n/點數　查看餘額\n\n` +
           '你的提問會送給 AI 解讀並留下紀錄，請不要輸入個人機密。\n占卜僅供娛樂與自我反思，重要決定請諮詢專業人士。'
   };
 }
@@ -1044,7 +1101,7 @@ function getFlexTemplates() {
  * 佔位符 (interpretation) 代表 AI 解析文字區塊
  * 若模板內沒有 (interpretation)，則自動在 footer 前插入一個文字 box
  */
-function renderFlexCardWithInterpretation(templateName, card, question, agent, interpretation, templates) {
+function renderFlexCardWithInterpretation(templateName, card, question, agent, interpretation, templates, footnote) {
   try {
     const raw = templates[templateName];
     if (!raw) return null;
@@ -1084,6 +1141,10 @@ function renderFlexCardWithInterpretation(templateName, card, question, agent, i
       if (bubble.body && Array.isArray(bubble.body.contents)) {
         bubble.body.contents.push(interpretBox);
       }
+    }
+    if (footnote && bubble.body && Array.isArray(bubble.body.contents)) {
+      bubble.body.contents.push(
+        { type: 'text', text: footnote, size: 'xxs', color: '#999999', align: 'end', wrap: true, margin: 'md' });
     }
 
     return {

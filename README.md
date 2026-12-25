@@ -12,8 +12,13 @@
 | `/抽卡 問題` | 簡短解讀，每日免費 3 次（次數可調） |
 | `/進階 問題` | 完整解讀：卦象、行動建議、鼓勵、注意事項，每次 1 點 |
 | `/紀錄` | 最近 5 次抽卡，只在一對一聊天提供 |
+| `/歡樂模式` | 只用免費模型 |
+| `/標準模式` | 有設定 Gemini 金鑰時優先用 Gemini，失敗才用免費模型（預設） |
+| `/模式` | 查看目前模式 |
 | `/點數` | 查看餘額 |
 | `/說明` | 指令一覽 |
+
+每張卡最下面會標出目前模式和實際使用的模型。
 
 一對一聊天可以省略斜線。群組裡只回應斜線指令，不插話。
 
@@ -52,7 +57,7 @@ LINE → Google Apps Script → AI（OpenRouter，或直連 Gemini）
 | `64Cards` | 卦序、卦名、卦象、靈獸、象徵、正位寓意、逆位寓意…，M 欄為圖片網址 |
 | `FlexTemplate` | A 欄模板名稱（`card_template`、`paid_template`）、D 欄 JSON，範本在 `apps-script/templates/` |
 | `UserPoints` | userId、points、freeTodayUsed、freeDate |
-| `UserPreferences` | UserId、PreferredAgent、LastUpdated |
+| `UserPreferences` | UserId、PreferredAgent、LastUpdated、displayName、pictureUrl、statusMessage、language、mode（`fun` 為歡樂模式） |
 | `Logs` | 執行紀錄，由程式寫入 |
 
 | 參數 | 說明 |
@@ -82,6 +87,7 @@ node tests/bot.test.js
 
 ## 版本
 
+- **v3.1.0**（2026-12-26）：歡樂模式、標準模式，卡片標示使用的模型。
 - **v3.0.1**（2026-12-22）：Webhook 改為直接回應 200。
 - **v3.0.0**（2026-12-22）：多模型重試、送達才扣點、卡片重新設計、紀錄與說明指令、群組模式、輸入防護。
 - **v2**（2026-04）：點數制、智者選擇、卡片模板。
