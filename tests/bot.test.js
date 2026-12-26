@@ -54,4 +54,12 @@ b=mk({nopref:1});b.say('歡樂模式');ok(b.sheets.UserPreferences[1][7]=='fun',
 ok(mk().say('/標準模式')[0][1].messages[0].text.includes('還沒開通'),'no key is stated');b=mk({ai:()=>[429,{error:{message:'x'}}]});r=b.say('/抽卡 a');ok(J(r).includes('🔮 標準模式')&&!J(r).includes('標準模式・'),'failure has no model');
 ok(b.ctx.withQuickReply({}).quickReply.items.every(i=>i.action.label.length<=20),'labels');
 
+b=mk();const V=vm.runInContext('RELEASES',b.ctx),cur=V[0];r=b.say('/版本');const vt=r[0][1].messages[0].text;
+ok(r.length==1&&vt.includes('v'+cur.version)&&vt.includes(cur.hexagram+'・'+cur.codename)&&cur.notes.every(x=>vt.includes(x)),'version command');ok(vt.length<5000,'version length');
+ok(b.say('版本').length==1&&b.say('/更新紀錄').length==1&&b.say('/Version').length==1,'version aliases');ok(b.say('/版本',G).length==1&&b.say('版本',G).length==0,'version in group');
+ok(J(b.say('/抽卡 a')).includes('v'+cur.version+' '+cur.hexagram),'version on card');ok(b.say('/說明')[0][1].messages[0].text.includes('v'+cur.version),'version in help');
+ok(JSON.parse(b.ctx.doGet().s).codename==cur.hexagram+'・'+cur.codename,'health codename');
+const log=fs.readFileSync(path+'../CHANGELOG.md','utf8');ok(V.every(x=>log.includes(`## v${x.version}「${x.hexagram}・${x.codename}」（${x.date}）`)&&x.notes.every(y=>log.includes('- '+y))),'CHANGELOG in sync');
+ok(V.every((x,i)=>!i||x.version<V[i-1].version),'newest first');
+
 console.log(n+' tests, '+bad+' failed');

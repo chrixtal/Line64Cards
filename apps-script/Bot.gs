@@ -5,7 +5,21 @@
  * 卡片、模板、參數、點數、紀錄都放在同一份 Google 試算表
  */
 
-const BOT_VERSION = '3.1.0';
+// 版本紀錄，最新的放最上面；/版本 指令、卡片頁尾與健康檢查都讀這裡。
+// 代號取自《易經》大象傳：新功能換一卦，只修正錯誤（第三碼）沿用原代號。
+const RELEASES = [
+  { version: '3.2.0', date: '2026-12-26', hexagram: '觀', codename: '風行地上', meaning: '風過大地，處處可見',
+    notes: ['新增「/版本」，可查看版本與更新紀錄', '每個版本以一卦為代號', '解卦卡片與說明會標出版本'] },
+  { version: '3.1.0', date: '2026-12-26', hexagram: '兌', codename: '麗澤', meaning: '兩澤相連，彼此滋潤而喜悅',
+    notes: ['新增歡樂模式，只用免費模型', '卡片最下方標出實際使用的模型'] },
+  { version: '3.0.1', date: '2026-12-22', hexagram: '復', codename: '雷在地中', meaning: '一陽來復，沉寂後重新啟動',
+    notes: ['修正與 LINE 的連線回應'] },
+  { version: '3.0.0', date: '2026-12-22', hexagram: '復', codename: '雷在地中', meaning: '一陽來復，沉寂後重新啟動',
+    notes: ['修復卡片送不出去、解讀空白', '模型忙線會自動換下一個', '解讀或送達失敗都不扣點', '卡片重新設計，新增紀錄與說明'] },
+  { version: '2.0.0', date: '2026-04', hexagram: '蒙', codename: '山下出泉', meaning: '泉水初湧，剛剛起步',
+    notes: ['點數制、智者選擇、圖文卡片'] }
+];
+const BOT_VERSION = RELEASES[0].version;
 
 // ═══════════════════════════════════════════════════════
 // 常數與設定
@@ -355,7 +369,7 @@ function doPost(e) {
 
 /** 用瀏覽器開網址可確認目前上線的版本 */
 function doGet() {
-  return ContentService.createTextOutput(JSON.stringify({ status: 'OK', bot: '易靈子', version: BOT_VERSION }))
+  return ContentService.createTextOutput(JSON.stringify({ status: 'OK', bot: '易靈子', version: BOT_VERSION, codename: releaseName(RELEASES[0]) }))
                        .setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -426,6 +440,9 @@ function handleEvent(event, agents, params) {
     case '模式':
       send(ctx, [generateModeMessage(ctx, params, false)], text, '模式', params);
       return;
+    case '版本':
+      send(ctx, [generateVersionMessage()], text, '版本', params);
+      return;
     case '說明':
       send(ctx, [withQuickReply(generateHelpMessage(params, false))], text, '說明', params);
       return;
@@ -444,6 +461,7 @@ const COMMANDS = {
   '抽卡': '抽卡', '進階占卜': '進階', '進階': '進階',
   '點數': '點數', '捐獻': '點數', '付費': '點數', '儲值': '點數',
   '歡樂模式': '歡樂模式', '歡樂': '歡樂模式', '標準模式': '標準模式', '標準': '標準模式', '模式': '模式',
+  '版本': '版本', '更新紀錄': '版本', 'version': '版本',
   '紀錄': '紀錄', '記錄': '紀錄', '說明': '說明', '幫助': '說明', 'help': '說明'
 };
 
@@ -522,7 +540,8 @@ function handleDivination(ctx, userMessage, rawQuestion, mode, agents, params) {
   const card = drawCard(params);
   const isFun = getUserMode(ctx.userId) === 'fun';
   const ai   = getAIInterpretation(question, card, agent, mode, params, isFun);
-  const footnote = (isFun ? '😄 歡樂模式' : '🔮 標準模式') + (ai.ok ? '・' + modelLabel(ai.model) : '');
+  const footnote = (isFun ? '😄 歡樂模式' : '🔮 標準模式') + (ai.ok ? '・' + modelLabel(ai.model) : '') +
+    `\nv${BOT_VERSION} ${releaseName(RELEASES[0])}`;
   const text = ai.ok ? ai.text : fallbackInterpretation(agent, card.卦義, isPaid);
 
   const templates = getFlexTemplates();
@@ -1023,13 +1042,35 @@ function generateModeMessage(ctx, params, switched) {
   };
 }
 
+/** 例：觀・風行地上 */
+function releaseName(release) {
+  return release.hexagram + '・' + release.codename;
+}
+
+function generateVersionMessage() {
+  const now = RELEASES[0];
+  const list = notes => notes.map(n => '・' + n).join('\n');
+  const older = RELEASES.slice(1, 4)
+    .map(r => `v${r.version} ${releaseName(r)}（${r.date}）\n${list(r.notes)}`).join('\n\n');
+  return {
+    type: 'text',
+    text: `📜 易靈子 v${now.version}\n代號「${releaseName(now)}」\n${now.meaning}\n\n` +
+          `本次更新（${now.date}）\n${list(now.notes)}\n\n── 先前版本 ──\n${older}`,
+    quickReply: {
+      items: [['🎴 抽卡', '/抽卡'], ['❓ 說明', '/說明']]
+        .map(([label, text]) => ({ type: 'action', action: { type: 'message', label, text } }))
+    }
+  };
+}
+
 function generateHelpMessage(params, isWelcome) {
   return {
     type: 'text',
     text: (isWelcome ? '🔮 歡迎來到易靈子！先用「/召喚」選一位智者，再把心裡的問題交給六十四卦。\n\n' : '📌 易靈子使用說明\n\n') +
           `/召喚　選擇智者\n/抽卡 問題　簡短解讀，每日免費 ${params.FREE_DAILY} 次\n` +
-          `/進階 問題　完整解讀，每次 ${params.PAID_PER_READ} 點\n/紀錄　最近 5 次抽卡\n/歡樂模式　只用免費模型\n/標準模式　優先用較穩定的模型\n/點數　查看餘額\n\n` +
-          '你的提問會送給 AI 解讀並留下紀錄，請不要輸入個人機密。\n占卜僅供娛樂與自我反思，重要決定請諮詢專業人士。'
+          `/進階 問題　完整解讀，每次 ${params.PAID_PER_READ} 點\n/紀錄　最近 5 次抽卡\n/歡樂模式　只用免費模型\n/標準模式　優先用較穩定的模型\n/點數　查看餘額\n/版本　更新紀錄\n\n` +
+          '你的提問會送給 AI 解讀並留下紀錄，請不要輸入個人機密。\n占卜僅供娛樂與自我反思，重要決定請諮詢專業人士。\n\n' +
+          `目前版本 v${BOT_VERSION} ${releaseName(RELEASES[0])}`
   };
 }
 
