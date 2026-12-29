@@ -1708,3 +1708,32 @@ function getColorForHexagram(hexagram) {
 }
 
 
+
+/**
+ * 部署前檢查：在編輯器選這個函式按「執行」。
+ * 用 LINE 的檢查功能確認所有卡片格式，不會發送訊息；另外試跑一次進階解卦，看長度與段落。
+ */
+function selfCheck() {
+  const params = getParameters();
+  const agents = buildAIAgents(params);
+  const agent  = agents[Object.keys(agents)[0]];
+  const ctx    = { userId: 'SELF_CHECK', chatId: '', groupId: '', replyToken: '' };
+  const card   = drawCard(params, 50, '逆位');
+  const paid   = getAIInterpretation('我該不該換工作？', card, agent, 'paid', params, false);
+  const text   = paid.ok ? paid.text : '🔮 卦象全貌\n測試文字';
+  const flexes = Object.keys(THEMES).map(name => {
+    const flex = renderFlexCardWithInterpretation(name, card, '我該不該換工作？', agent, text, getFlexTemplates(), '檢查用',
+      ['🔥 連續 3 天', '圖鑑 12／64'], name === 'fortune_luxe' ? luckyRow('check') : null);
+    addChatButton(flex.contents, card);
+    return [name, withQuickReply(flex)];
+  }).concat([['圖鑑', withQuickReply(generateAlbumMessage({ collected: [1, 50, 64], streak: 3, day: dayKey() }))],
+    ['聊聊', generateChatMessage(ctx, '鼎卦 逆位', params)]]);
+  flexes.forEach(([name, message]) => {
+    const res = UrlFetchApp.fetch('https://api.line.me/v2/bot/message/validate/reply', {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      headers: { Authorization: 'Bearer ' + params.LINE_CHANNEL_ACCESS_TOKEN }, payload: JSON.stringify({ messages: [message] })
+    });
+    console.log(`${name}：${res.getResponseCode() === 200 ? '通過' : res.getContentText()}`);
+  });
+  console.log(`進階解卦：${paid.ok ? '成功' : '失敗'}，${paid.model}，${text.length} 字\n${text}`);
+}

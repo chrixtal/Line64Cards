@@ -51,7 +51,8 @@ LINE → Google Apps Script → AI（OpenRouter，或直連 Gemini）
 2. 在試算表開啟「擴充功能 → Apps Script」，貼上 `apps-script/Bot.gs` 和 `Config.example.gs`，填入試算表 ID。
 3. 部署為網頁應用程式：執行身分「我」，存取權「任何人」。
 4. 把部署網址填到 LINE Developers 的 Webhook URL，並開啟 Use webhook。
-5. 用瀏覽器開部署網址，看到 `version` 就代表上線成功。
+5. 在編輯器執行 `selfCheck`，用 LINE 的檢查功能確認卡片格式（不會發送訊息），並試跑一次進階解卦。
+6. 用瀏覽器開部署網址，看到 `version` 就代表上線成功。
 
 **試算表含有金鑰，分享權限請設為「限制」。**
 

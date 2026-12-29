@@ -97,4 +97,6 @@ b=mk({ai:p=>[200,{model:p.model,choices:[{message:{content:six},finish_reason:'s
 const pc=b.calls.find(c=>c[0]=='completions')[1];ok(pc.messages[1].content.includes('750 到 1000 字')&&pc.max_tokens==3500&&pc.messages[1].content.includes('行動三步'),'paid prompt');
 ok(b.ctx.withQuickReply({}).quickReply.items.length<=13,'quick reply count');
 
+{const logs=[];b=mk(CB);b.ctx.console={log:x=>logs.push(x)};b.ctx.selfCheck();ok(logs.length==6&&logs.at(-1).includes('進階解卦：成功')&&!b.sheets.UserPoints.some(r=>r[0]=='SELF_CHECK'),'self check runs '+logs.length);}
+
 console.log(n+' tests, '+bad+' failed');
