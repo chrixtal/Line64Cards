@@ -9,9 +9,11 @@
 | 指令 | 作用 |
 |---|---|
 | `/召喚` | 選擇智者，每位的解卦口吻不同 |
+| `/抽卡` | 今日運勢。每人每天一張，不扣次數；當天再問會看到同一張 |
 | `/抽卡 問題` | 簡短解讀，每日免費 3 次（次數可調） |
 | `/進階 問題` | 完整解讀：卦象、行動建議、鼓勵、注意事項，每次 1 點 |
 | `/紀錄` | 最近 5 次抽卡，只在一對一聊天提供 |
+| `/圖鑑` | 已收集的六十四卦 |
 | `/歡樂模式` | 只用免費模型 |
 | `/標準模式` | 有設定 Gemini 金鑰時優先用 Gemini，失敗才用免費模型（預設） |
 | `/模式` | 查看目前模式 |
@@ -32,7 +34,7 @@ LINE → Google Apps Script → AI（OpenRouter，或直連 Gemini）
         Google 試算表（卡片、卡片模板、參數、點數、紀錄）
 ```
 
-不需要主機。改文案、模型或卡片版型都只要改試算表，不用重新部署。
+不需要主機。改參數、模型或自訂卡片版型只要改試算表，不用重新部署。
 
 ## 設計重點
 
@@ -57,9 +59,10 @@ LINE → Google Apps Script → AI（OpenRouter，或直連 Gemini）
 |---|---|
 | `Parameters` | A 欄名稱、B 欄值，見下表 |
 | `64Cards` | 卦序、卦名、卦象、靈獸、象徵、正位寓意、逆位寓意…，M 欄為圖片網址 |
-| `FlexTemplate` | A 欄模板名稱（`card_template`、`paid_template`）、D 欄 JSON，範本在 `apps-script/templates/` |
+| `FlexTemplate` | 選填。版型已內建在程式；要自訂時，A 欄填 `card_luxe`、`paid_luxe` 或 `fortune_luxe`，D 欄放 JSON |
 | `UserPoints` | userId、points、freeTodayUsed、freeDate |
 | `UserPreferences` | UserId、PreferredAgent、LastUpdated、displayName、pictureUrl、statusMessage、language、mode（`fun` 為歡樂模式） |
+| `Journey` | 今日運勢、連續天數、圖鑑，由程式自動建立 |
 | `Logs` | 執行紀錄，由程式寫入 |
 
 | 參數 | 說明 |
@@ -69,6 +72,7 @@ LINE → Google Apps Script → AI（OpenRouter，或直連 Gemini）
 | `FREE_MODELS` | 模型清單，逗號分隔，依序嘗試 |
 | `GEMINI_API_KEY` | 選填。填了就優先直連 Gemini，比免費模型穩定，會產生費用 |
 | `GEMINI_MODEL` | 選填，預設 `gemini-3.1-flash-lite` |
+| `STREAK_REWARD` | 每連續 7 天看今日運勢送幾點，預設 1，填 0 就不送 |
 | `FREE_DAILY`、`PAID_PER_READ` | 每日免費次數、進階占卜點數 |
 | `AI_AGENT_1_NAME`、`_PERSONALITY`、`_EMOJI`、`_PORTRAIT`、`_Intro` | 智者設定，編號 1 到 10 |
 | `PAYMENT_URL` | 選填。沒填就不顯示儲值方案 |
@@ -90,4 +94,4 @@ node tests/bot.test.js
 
 ## 版本
 
-目前版本：**v3.3.0「咸・山上有澤」**。每個版本以一卦為代號，完整內容見 [更新紀錄](CHANGELOG.md)。
+目前版本：**v3.3.0「賁・山下有火」**。每個版本以一卦為代號，完整內容見 [更新紀錄](CHANGELOG.md)。
