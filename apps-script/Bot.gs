@@ -9,7 +9,7 @@
 // 代號取自《易經》大象傳：新功能換一卦，只修正錯誤（第三碼）沿用原代號。
 const RELEASES = [
   { version: '3.3.0', date: '2026-12-29', hexagram: '賁', codename: '山下有火', meaning: '火光映山，文采煥然',
-    notes: ['只輸入「/抽卡」就送上今日運勢，每天一張，不扣次數', '卡片換上夜空鎏金新裝，並畫出卦爻', '新增六十四卦圖鑑，每抽到新卦就點亮一格', '連續七天看運勢，送一點進階點數', '抽完卡可以按「想多聊聊這張卡」，找慧敏繼續聊'] },
+    notes: ['只輸入「/抽卡」就送上今日運勢，每天一張，不扣次數', '卡片換上夜空鎏金新裝，並畫出卦爻', '新增六十四卦圖鑑，每抽到新卦就點亮一格', '連續七天看運勢，送一點進階點數', '進階解卦加長成六段：處境、行動三步、兩種走法都說清楚', '抽完卡可以按「想多聊聊這張卡」，找慧敏繼續聊'] },
   { version: '3.2.0', date: '2026-12-26', hexagram: '觀', codename: '風行地上', meaning: '風過大地，處處可見',
     notes: ['新增「/版本」，可查看版本與更新紀錄', '每個版本以一卦為代號', '解卦卡片與說明會標出版本'] },
   { version: '3.1.0', date: '2026-12-26', hexagram: '兌', codename: '麗澤', meaning: '兩澤相連，彼此滋潤而喜悅',
@@ -49,14 +49,14 @@ const MAX_QUESTION_CHARS = 200;
 // 若 Parameters 工作表有對應欄位，會自動覆蓋這裡的預設值
 const PARAM_DEFAULTS = {
   FREE_REPLY_MAX_CHARS: 150,  // 免費版 AI 回應字數上限
-  PAID_REPLY_MAX_CHARS: 500,  // 進階版 AI 回應字數上限
+  PAID_REPLY_MAX_CHARS: 1000,  // 進階版 AI 回應字數上限
   FREE_DAILY:           3,    // 每日免費抽卡次數
   PAID_PER_READ:        1,    // 進階占卜消耗點數
   STREAK_REWARD:        1,    // 每連續 7 天看今日運勢送幾點，填 0 就不送
   COFFEE_PRICE:         50,   // 一杯咖啡價格（新台幣）
   LUNCH_PRICE:          150,  // 一頓午餐價格（新台幣）
   FREE_MAX_TOKENS:      900,  // 免費版 AI max_tokens
-  PAID_MAX_TOKENS:      2000  // 進階版 AI max_tokens（reasoning 模型需要更大空間）
+  PAID_MAX_TOKENS:      3500  // 進階版 AI max_tokens（reasoning 模型需要更大空間）
 };
 
 // ═══════════════════════════════════════════════════════
@@ -589,7 +589,7 @@ function handleDivination(ctx, userMessage, rawQuestion, mode, agents, params) {
   if (!question) {
     send(ctx, [{
       type: 'text',
-      text: '🌟 進階占卜會給你完整的方向指引與行動建議！\n\n請輸入：「/進階 你的問題」\n例如：/進階 我是否應該換工作？'
+      text: '🌟 進階占卜會給你六段完整解讀：卦象全貌、你的處境、行動三步、兩種走法、要避開的，還有一段話給你。\n\n請輸入：「/進階 你的問題」\n例如：/進階 我是否應該換工作？'
     }], userMessage, '引導', params);
     return;
   }
@@ -717,14 +717,24 @@ function getAIInterpretation(question, card, agent, mode, params, isFun) {
 
 你是【${agent.fullName || agent.name}】，${agent.personality}
 
-請用台灣慣用的繁體中文，以角色口吻給出完整進階解讀，限制 ${params.PAID_REPLY_MAX_CHARS} 字以內。
-必須包含以下四個段落（用換行分隔，每段加小標題 emoji）：
-🔮 卦象解析：引用爻辭或象徵，說明此卦核心訊息
-🧭 方向指引：針對提問給出 2-3 個具體行動建議
-🌱 正向鼓勵：以角色身份給予心靈支持，幫助化解困境心態
-⚠️ 注意事項：列出 1-2 項此時應迴避的行為或思維
+請用台灣慣用的繁體中文，以角色口吻寫一份完整的進階解讀。對方付了點數，要讓他覺得問題被認真看過。
+全文 ${Math.round(params.PAID_REPLY_MAX_CHARS * 0.75)} 到 ${params.PAID_REPLY_MAX_CHARS} 字，六段都要寫滿，不要用空話湊字數。
 
-禁用 Markdown，可加 emoji，語氣保持角色人設。
+依序寫六段，每段第一行只放小標題（照抄下列 emoji 與標題），內容從下一行開始：
+🔮 卦象全貌
+這一卦在說什麼，${card.正逆位}代表哪一面，和靈獸${card.靈獸}的意象怎麼呼應。講出和這個問題的關係。
+🪞 你現在的處境
+從問題推想對方卡在哪裡、心裡在拉扯什麼。用「可能」「也許」，不要假裝知道他沒說的事。
+🧭 行動三步
+分「今天」「這週」「這個月」三行，每行一件做得到的具體小事，要扣住他的問題。
+🔀 兩種走法
+比較往前走和先等等，各寫一個好處、一個代價，並說出什麼訊號出現時適合換另一條路。
+⚠️ 要避開的
+兩個此時容易犯的錯，各說明為什麼。
+🌱 給你的話
+以角色身分給一段溫暖的鼓勵，最後留一個值得他自己想的問題。
+
+禁用 Markdown，語氣保持角色人設，勿透露字數限制。引用卦辭或爻辭時要確定原文，不確定就用白話說，不要自己編古文。
 只輸出解卦內容，不要說明思考過程。涉及健康、法律或投資時，提醒對方請教專業人士，不要斷言結果。
 `;
 
@@ -812,7 +822,7 @@ function cleanAIText(content) {
     .replace(/^#+\s*/gm, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
-    .substring(0, 1800);
+    .substring(0, 2400);
 }
 
 function fallbackInterpretation(agent, meaning, isPaid) {
@@ -1539,7 +1549,7 @@ function generateAlbumMessage(journey) {
 function interpretationBlocks(text, theme) {
   const blocks = [];
   String(text || '').split('\n').map(l => l.trim()).filter(Boolean).forEach(line => {
-    const m = line.match(/^((?:🔮|🧭|🌱|⚠️?)\s*[^：:\n]{0,10})[：:]?\s*(.*)$/u);
+    const m = line.match(/^((?:🔮|🪞|🧭|🔀|🌱|⚠️?)\s*[^：:\n]{0,10})[：:]?\s*(.*)$/u);
     if (m) {
       blocks.push({ type: 'text', text: m[1].trim(), wrap: true, size: 'sm', weight: 'bold', color: theme.gold, margin: 'lg' });
       if (!m[2]) return;

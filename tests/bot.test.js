@@ -92,6 +92,9 @@ ok(b.ctx.hexagramLines('屯',false,{gold:'#fff'}).map(x=>x.contents.length).join
 const H=vm.runInContext('HEXAGRAMS',b.ctx);ok(Object.keys(H).length==64&&new Set(Object.values(H).map(x=>x.join(''))).size==64&&Object.values(H).flat().every(x=>'天澤火雷風水山地'.includes(x)),'64 unique hexagrams');
 b=mk({flex:[['card_luxe','','','{"type":"bubble","body":{"type":"box","layout":"vertical","contents":[{"type":"text","text":"自訂 (hexagram)"}]}}']]});ok(J(b.say('/抽卡 a')).includes('自訂 鼎卦'),'sheet template override');
 ok(J(b.ctx.drawCard({},5,'逆位')).includes('逆位')&&b.ctx.drawCard({},5,'逆位').序號==5,'draw fixed card');
+const six='🔮 卦象全貌\n'+'穩'.repeat(150)+'\n🪞 你現在的處境\n'+'想'.repeat(150)+'\n🧭 行動三步\n今天：'+'做'.repeat(50)+'\n這週：'+'做'.repeat(50)+'\n🔀 兩種走法\n'+'走'.repeat(180)+'\n⚠️ 要避開的\n'+'避'.repeat(150)+'\n🌱 給你的話\n'+'好'.repeat(200);
+b=mk({ai:p=>[200,{model:p.model,choices:[{message:{content:six},finish_reason:'stop'}]}]});r=b.say('/進階 該換工作嗎');f=J(r);ok(f.includes('好'.repeat(200))&&f.length<30000&&['🪞 你現在的處境','🔀 兩種走法','⚠️ 要避開的'].every(t=>f.includes('"text":"'+t+'"')),'long paid reading kept, six headings');
+const pc=b.calls.find(c=>c[0]=='completions')[1];ok(pc.messages[1].content.includes('750 到 1000 字')&&pc.max_tokens==3500&&pc.messages[1].content.includes('行動三步'),'paid prompt');
 ok(b.ctx.withQuickReply({}).quickReply.items.length<=13,'quick reply count');
 
 console.log(n+' tests, '+bad+' failed');

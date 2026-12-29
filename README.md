@@ -74,6 +74,7 @@ LINE → Google Apps Script → AI（OpenRouter，或直連 Gemini）
 | `GEMINI_MODEL` | 選填，預設 `gemini-3.1-flash-lite` |
 | `STREAK_REWARD` | 每連續 7 天看今日運勢送幾點，預設 1，填 0 就不送 |
 | `FREE_DAILY`、`PAID_PER_READ` | 每日免費次數、進階占卜點數 |
+| `PAID_REPLY_MAX_CHARS`、`PAID_MAX_TOKENS` | 進階解卦的字數上限與模型輸出上限，建議 1000、3500 |
 | `AI_AGENT_1_NAME`、`_PERSONALITY`、`_EMOJI`、`_PORTRAIT`、`_Intro` | 智者設定，編號 1 到 10 |
 | `PAYMENT_URL` | 選填。沒填就不顯示儲值方案 |
 | `CHAT_BOT_ID`、`CHAT_BOT_NAME` | 選填。另一個 LINE 聊天機器人的 ID（含 @）與名稱（預設慧敏）。有填 ID，抽完卡才會出現「想多聊聊這張卡」 |
