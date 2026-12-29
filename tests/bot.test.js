@@ -62,4 +62,12 @@ ok(JSON.parse(b.ctx.doGet().s).codename==cur.hexagram+'・'+cur.codename,'health
 const log=fs.readFileSync(path+'../CHANGELOG.md','utf8');ok(V.every(x=>log.includes(`## v${x.version}「${x.hexagram}・${x.codename}」（${x.date}）`)&&x.notes.every(y=>log.includes('- '+y))),'CHANGELOG in sync');
 ok(V.every((x,i)=>!i||x.version<V[i-1].version),'newest first');
 
+const CB={params:[['CHAT_BOT_ID','@abc1234d']]},LB='想多聊聊這張卡';
+ok(!J(mk().say('/抽卡 a')).includes(LB),'chat button off by default');ok(!J(mk({params:[['CHAT_BOT_ID','bad id']]}).say('/抽卡 a')).includes(LB),'bad id hidden');
+b=mk(CB);r=b.say('/抽卡 我的祕密');let bt=r[0][1].messages[0].contents.footer.contents.at(-1);ok(bt.action.label==LB&&/^\/聊聊 鼎卦 (正|逆)位$/.test(bt.action.text),'chat button free');
+ok(J(b.say('/進階 a')).includes(LB),'chat button paid');ok(!J(b.say('/抽卡 a',G)).includes(LB),'no chat button in group');
+r=b.say(bt.action.text);const cu=r[0][1].messages[0].contents.footer.contents[0].action.uri;ok(cu.startsWith('https://line.me/R/oaMessage/%40abc1234d/?')&&decodeURIComponent(cu).includes('鼎卦')&&!decodeURIComponent(cu).includes('祕密')&&cu.length<=1000,'chat link');
+ok(b.sheets.Logs.some(x=>x[3]=='Reply'&&x[5]=='聊聊'),'chat click logged');ok(!J(b.say('/聊聊',G)).includes('oaMessage'),'chat not in group');ok(J(mk().say('/聊聊')).includes('還沒開放'),'chat closed text');
+ok(!J(mk({...CB,ai:()=>[429,{error:{message:'x'}}]}).say('/抽卡 a')).includes(LB),'no chat button on failure');ok(J(b.say('/聊聊 我想死')).includes('1925'),'care before chat');
+
 console.log(n+' tests, '+bad+' failed');

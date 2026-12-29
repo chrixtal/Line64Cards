@@ -16,6 +16,7 @@
 | `/標準模式` | 有設定 Gemini 金鑰時優先用 Gemini，失敗才用免費模型（預設） |
 | `/模式` | 查看目前模式 |
 | `/點數` | 查看餘額 |
+| `/聊聊` | 介紹另一位聊天機器人並附連結；要填 `CHAT_BOT_ID` 才會開放 |
 | `/版本` | 目前版本、代號與更新紀錄 |
 | `/說明` | 指令一覽 |
 
@@ -71,6 +72,7 @@ LINE → Google Apps Script → AI（OpenRouter，或直連 Gemini）
 | `FREE_DAILY`、`PAID_PER_READ` | 每日免費次數、進階占卜點數 |
 | `AI_AGENT_1_NAME`、`_PERSONALITY`、`_EMOJI`、`_PORTRAIT`、`_Intro` | 智者設定，編號 1 到 10 |
 | `PAYMENT_URL` | 選填。沒填就不顯示儲值方案 |
+| `CHAT_BOT_ID`、`CHAT_BOT_NAME` | 選填。另一個 LINE 聊天機器人的 ID（含 @）與名稱（預設慧敏）。有填 ID，抽完卡才會出現「想多聊聊這張卡」 |
 
 ## 測試
 
@@ -88,4 +90,4 @@ node tests/bot.test.js
 
 ## 版本
 
-目前版本：**v3.2.0「觀・風行地上」**。每個版本以一卦為代號，完整內容見 [更新紀錄](CHANGELOG.md)。
+目前版本：**v3.3.0「咸・山上有澤」**。每個版本以一卦為代號，完整內容見 [更新紀錄](CHANGELOG.md)。

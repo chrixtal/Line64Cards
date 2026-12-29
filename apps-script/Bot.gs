@@ -8,6 +8,8 @@
 // 版本紀錄，最新的放最上面；/版本 指令、卡片頁尾與健康檢查都讀這裡。
 // 代號取自《易經》大象傳：新功能換一卦，只修正錯誤（第三碼）沿用原代號。
 const RELEASES = [
+  { version: '3.3.0', date: '2026-12-29', hexagram: '咸', codename: '山上有澤', meaning: '山澤通氣，彼此感應',
+    notes: ['抽完卡可以按「想多聊聊這張卡」，找慧敏繼續聊'] },
   { version: '3.2.0', date: '2026-12-26', hexagram: '觀', codename: '風行地上', meaning: '風過大地，處處可見',
     notes: ['新增「/版本」，可查看版本與更新紀錄', '每個版本以一卦為代號', '解卦卡片與說明會標出版本'] },
   { version: '3.1.0', date: '2026-12-26', hexagram: '兌', codename: '麗澤', meaning: '兩澤相連，彼此滋潤而喜悅',
@@ -443,6 +445,9 @@ function handleEvent(event, agents, params) {
     case '版本':
       send(ctx, [generateVersionMessage()], text, '版本', params);
       return;
+    case '聊聊':
+      send(ctx, [generateChatMessage(ctx, cmd.arg, params)], text, '聊聊', params);
+      return;
     case '說明':
       send(ctx, [withQuickReply(generateHelpMessage(params, false))], text, '說明', params);
       return;
@@ -461,6 +466,7 @@ const COMMANDS = {
   '抽卡': '抽卡', '進階占卜': '進階', '進階': '進階',
   '點數': '點數', '捐獻': '點數', '付費': '點數', '儲值': '點數',
   '歡樂模式': '歡樂模式', '歡樂': '歡樂模式', '標準模式': '標準模式', '標準': '標準模式', '模式': '模式',
+  '聊聊': '聊聊',
   '版本': '版本', '更新紀錄': '版本', 'version': '版本',
   '紀錄': '紀錄', '記錄': '紀錄', '說明': '說明', '幫助': '說明', 'help': '說明'
 };
@@ -547,6 +553,8 @@ function handleDivination(ctx, userMessage, rawQuestion, mode, agents, params) {
   const templates = getFlexTemplates();
   const flex = (isPaid && renderFlexCardWithInterpretation('paid_template', card, question, agent, text, templates, footnote))
             || renderFlexCardWithInterpretation('card_template', card, question, agent, text, templates, footnote);
+  // 只在一對一、解讀成功時邀請，避免在群組公開個人心事
+  if (flex && ai.ok && !ctx.groupId && chatBotId(params)) addChatButton(flex.contents, card);
   const plain = [{
     type: 'text',
     text: `${agent.emoji} ${agent.name}\n第 ${card.序號} 卦 ${card.卦名}（${card.正逆位}）\n${card.卦義}\n\n${text}\n\n${footnote}`
@@ -1038,6 +1046,54 @@ function generateModeMessage(ctx, params, switched) {
     quickReply: {
       items: [isFun ? ['🔮 標準模式', '/標準模式'] : ['😄 歡樂模式', '/歡樂模式'], ['🎴 抽卡', '/抽卡']]
         .map(([label, text]) => ({ type: 'action', action: { type: 'message', label, text } }))
+    }
+  };
+}
+
+/** Parameters 的 CHAT_BOT_ID（例：@abc1234d）。沒填或格式不對就回傳空字串，按鈕不會出現 */
+function chatBotId(params) {
+  const id = String(params.CHAT_BOT_ID || '').trim();
+  return /^@[A-Za-z0-9._-]+$/.test(id) ? id : '';
+}
+
+/** 用文字指令而不是直接放連結，這樣 Logs 才數得到點擊次數（類型 Reply、分類「聊聊」） */
+function addChatButton(bubble, card) {
+  bubble.footer = bubble.footer || { type: 'box', layout: 'vertical', spacing: 'sm', contents: [] };
+  bubble.footer.contents.push({
+    type: 'button', style: 'secondary', height: 'sm',
+    action: { type: 'message', label: '想多聊聊這張卡', text: `/聊聊 ${card.卦名} ${card.正逆位}` }
+  });
+}
+
+/** 連結會打開對方聊天室並預填一句話，由用戶自己按送出；不會帶上他原本問的問題 */
+function generateChatMessage(ctx, arg, params) {
+  const id = chatBotId(params);
+  if (ctx.groupId) return { type: 'text', text: '想多聊聊的話，請私訊我抽卡，再按卡片上的按鈕。' };
+  if (!id) return withQuickReply({ type: 'text', text: '聊聊功能還沒開放，可以先再抽一張卡。' });
+  const name  = params.CHAT_BOT_NAME || '慧敏';
+  const card  = String(arg || '').replace(/\s+/g, ' ').trim().substring(0, 20);
+  const draft = card ? `我剛在易靈子抽到「${card}」，想聊聊這張卡。` : '我從易靈子過來，想找你聊聊。';
+  return {
+    type: 'flex',
+    altText: `找${name}多聊聊`,
+    contents: {
+      type: 'bubble',
+      body: {
+        type: 'box', layout: 'vertical', spacing: 'md',
+        contents: [
+          { type: 'text', text: `找${name}多聊聊`, weight: 'bold', size: 'lg', color: '#2D1B69' },
+          { type: 'text', wrap: true, size: 'sm', color: '#555555',
+            text: `${name}是另一位 AI 聊天夥伴，會陪你慢慢聊。\n\n按下後會打開${name}的聊天室，並幫你填好第一句話，送出前可以修改。你剛才問的問題不會自動帶過去。` }
+        ]
+      },
+      footer: {
+        type: 'box', layout: 'vertical',
+        contents: [{
+          type: 'button', style: 'primary', color: '#2D1B69',
+          action: { type: 'uri', label: `去找${name}`.substring(0, 20),
+            uri: `https://line.me/R/oaMessage/${encodeURIComponent(id)}/?${encodeURIComponent(draft)}` }
+        }]
+      }
     }
   };
 }
