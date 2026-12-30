@@ -7,11 +7,11 @@ function mk(o={}){
  const calls=[]; let clock=0; const cache={};
  const sh=n=>({getDataRange:()=>({getValues:()=>sheets[n]}),appendRow:r=>sheets[n].push(r),getLastRow:()=>sheets[n].length,getMaxRows:()=>1000,insertRowsAfter(){},
   getRange:(r,c,h=1,w=1)=>({setValue:v=>{sheets[n][r-1][c-1]=v},setValues:v=>v.forEach((row,i)=>{sheets[n][r-1+i]=sheets[n][r-1+i]||[];row.forEach((x,j)=>sheets[n][r-1+i][c-1+j]=x)})})});
- const ctx={console,Logger:{log(m){calls.push(['LOG',m])}},SHEET_ID:'x',SpreadsheetApp:{openById:()=>({getSheetByName:n=>sheets[n]?sh(n):null,insertSheet:n=>{sheets[n]=[];return sh(n)}}),flush(){}},
+ const ctx={console,Logger:{log(m){calls.push(['LOG',m])}},SHEET_ID:'x',SpreadsheetApp:{openById:()=>({getSheets:()=>Object.keys(sheets).map(n=>({getName:()=>n,getDataRange:sh(n).getDataRange})),getSheetByName:n=>sheets[n]?sh(n):null,insertSheet:n=>{sheets[n]=[];return sh(n)}}),flush(){}},
   LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},CacheService:{getScriptCache:()=>({get:k=>cache[k],put:(k,v)=>cache[k]=v})},
   Utilities:{sleep(){},formatDate:(d,z,f)=>f.startsWith('yyyy')?new Date(+new Date(d)+288e5).toISOString().slice(0,10):'12/22 21:00'},
   HtmlService:{createHtmlOutput:s=>({s})},ContentService:{MimeType:{JSON:1},createTextOutput:s=>({s,setMimeType(){return this}})},
-  UrlFetchApp:{fetch:(u,q)=>{const p=JSON.parse(q.payload);calls.push([u.split('/').slice(-1)[0],p,u]);
+  UrlFetchApp:{fetch:(u,q)=>{const p=JSON.parse(q.payload||'{}');if(/bot\/info/.test(u))return{getResponseCode:()=>200,getContentText:()=>JSON.stringify({basicId:'@ylz123'})};calls.push([u.split('/').slice(-1)[0],p,u]);
    const r=/completions/.test(u)?(o.ai||good)(p,calls):(o.line?o.line(u,p):[200,{}]);return{getResponseCode:()=>r[0],getContentText:()=>JSON.stringify(r[1])}}}};
  vm.createContext(ctx);vm.runInContext(fs.readFileSync(path+'Bot.gs','utf8'),ctx);
  return {sheets,calls,ctx,say:(text,src={type:'user',userId:'U1'},id=Math.random()+'')=>{calls.length=0;ctx.doPost({postData:{contents:JSON.stringify({events:[{type:'message',webhookEventId:id,replyToken:'r',source:src,message:{type:'text',text}}]})}});return calls.filter(c=>['reply','push'].includes(c[0]))}};
@@ -97,6 +97,46 @@ b=mk({ai:p=>[200,{model:p.model,choices:[{message:{content:six},finish_reason:'s
 const pc=b.calls.find(c=>c[0]=='completions')[1];ok(pc.messages[1].content.includes('750 到 1000 字')&&pc.max_tokens==3500&&pc.messages[1].content.includes('行動三步'),'paid prompt');
 ok(b.ctx.withQuickReply({}).quickReply.items.length<=13,'quick reply count');
 
-{const logs=[];b=mk(CB);b.ctx.console={log:x=>logs.push(x)};b.ctx.selfCheck();ok(logs.length==6&&logs.at(-1).includes('進階解卦：成功')&&!b.sheets.UserPoints.some(r=>r[0]=='SELF_CHECK'),'self check runs '+logs.length);}
+{const logs=[];b=mk(CB);b.ctx.console={log:x=>logs.push(x)};b.ctx.selfCheck();ok(logs.length==9&&logs.at(-1).includes('進階解卦：成功')&&!b.sheets.UserPoints.some(r=>r[0]=='SELF_CHECK'),'self check runs '+logs.length);}
+
+// 小標題圖示
+const fix=b.ctx.cleanAIText;
+ok(fix('⚠️ 給你的話\n好\n💡給你的話：加油')=='🌱 給你的話\n好\n🌱 給你的話：加油','heading icon fixed');
+ok(fix('⚠️ 要避開的\n請留意\n「留意」兩字\n⚠️ 別急')=='⚠️ 要避開的\n請留意\n「留意」兩字\n⚠️ 別急','other lines untouched');
+ok(fix('🅰 發起人這一面')=='🅰️ 發起人這一面','pair heading');
+
+// 昨日準度
+b=mk();b.say('/抽卡');ok(!J(b.calls).includes('準嗎'),'no ask on first day');ok(b.say('/回饋 很準')[0][1].messages[0].text.includes('沒有等你回饋'),'nothing to rate');
+D(b)[1]=b.ctx.dayKey(-1);r=b.say('/抽卡');let ms=r[0][1].messages;ok(ms.length==2&&ms[1].text.includes('準嗎')&&ms[1].quickReply.items[0].action.text=='/回饋 很準'&&ms[1].quickReply.items.length<=13,'ask next day');
+ok(b.say('/抽卡')[0][1].messages.length==1,'no ask on replay');ok(D(b)[8]==b.ctx.dayKey(-1),'ask pending kept');
+ok(b.say('/回饋 超準')[0][1].messages[0].text.includes('沒有等你回饋'),'bad rating ignored');
+r=b.say('/回饋 很準');ok(r[0][1].messages[0].text.includes('共 1 次')&&b.sheets.Ratings.length==2&&b.sheets.Ratings[1][4]=='很準','rating saved');
+ok(b.say('回饋 很準')[0][1].messages[0].text.includes('沒有等你回饋')&&b.sheets.Ratings.length==2,'rate once');
+b.say('/抽卡 a');ok(b.say('/紀錄')[0][1].messages[0].text.includes('運勢準度（共 1 次）'),'accuracy in history');
+D(b)[1]=b.ctx.dayKey(-3);ok(b.say('/抽卡')[0][1].messages.length==1,'no ask after gap');D(b)[1]=b.ctx.dayKey(-1);ok(b.say('/抽卡',G)[0][1].messages.length==1,'no ask in group');
+
+// 雙人合卦
+const U2={type:'user',userId:'U2'},U3={type:'user',userId:'U3'},T1=r=>r[0][1].messages[0].text;
+b=mk();r=b.say('/合卦 要不要一起出遊');let inv=r[0][1].messages[0];ok(inv.type=='flex'&&clean(r)&&J(inv).includes('要不要一起出遊'),'invite card');
+const code=b.sheets.Pairs[1][0].slice(1);ok(/^[A-Z2-9]{6}$/.test(code)&&b.sheets.UserPoints[1][2]==1,'code made, host charged once');
+const share=inv.contents.footer.contents[0].action.uri;ok(share.length<=1000&&decodeURIComponent(share).includes('/合卦 #'+code)&&decodeURIComponent(share).includes('ylz123'),'share link');
+ok(T1(b.say('/合卦 #'+code)).includes('還在等朋友'),'host waits');
+r=b.say('/合卦 #'+code.toLowerCase(),U2);ok(r[0][1].messages[0].type=='flex'&&J(r).includes('雙人合卦')&&clean(r)&&J(r).length<30000,'guest result');
+ok(b.calls.filter(c=>c[0]=='completions').length==1&&b.calls.find(c=>c[0]=='completions')[1].messages[1].content.includes('要不要一起出遊'),'one AI call with topic');
+ok(!b.sheets.UserPoints.some(x=>x[0]=='U2'),'guest not charged');
+r=b.say('/合卦 #'+code);ok(J(r).includes('雙人合卦')&&b.calls.every(c=>c[0]!='completions'),'host sees result, no AI');
+ok(J(b.say('/合卦 #'+code,U2)).includes('雙人合卦')&&b.calls.every(c=>c[0]!='completions'),'guest replay');
+ok(T1(b.say('/合卦 #'+code,U3)).includes('另一位朋友'),'third person refused');ok(T1(b.say('/合卦 #ZZZZZZ',U2)).includes('找不到'),'unknown code');
+ok(T1(b.say('/合卦',G)).includes('私訊'),'pair not in group');
+b=mk();b.say('/合卦');b.sheets.Pairs[1][1]=b.ctx.dayKey(-3);ok(T1(b.say('/合卦 #'+b.sheets.Pairs[1][0].slice(1),U2)).includes('找不到')&&!b.sheets.Pairs[1][5],'expired');
+let down=true;b=mk({ai:p=>down?[429,{error:{message:'x'}}]:good(p)});b.say('/合卦');const c2=b.sheets.Pairs[1][0].slice(1);
+ok(T1(b.say('/合卦 #'+c2,U2)).includes('沒有回應')&&!b.sheets.Pairs[1][5],'AI fail releases seat');down=false;ok(J(b.say('/合卦 #'+c2,U3)).includes('雙人合卦'),'retry works');
+b=mk({used:3,points:0});b.say('/合卦');ok(!b.sheets.Pairs,'no quota no pair');
+b=mk({line:u=>/reply|push/.test(u)?[400,{}]:[200,{}]});b.say('/合卦');ok(b.sheets.UserPoints[1][2]==0,'undelivered invite not charged');
+b=mk();b.say('/合卦 =HYPERLINK("x")');ok(!/^=/.test(b.sheets.Pairs[1][4]),'topic formula safe');
+
+// 聊聊點擊統計
+b=mk(CB);r=b.say('/抽卡 a');b.say(r[0][1].messages[0].contents.footer.contents.at(-1).action.text);b.say('/聊聊');b.say('/抽卡',G);
+b.ctx.console={log(){}};b.sheets.Logs.forEach(x=>x[0]=vm.runInContext("new Date('2027-01-02')",b.ctx));ok(b.ctx.chatReport().startsWith('抽卡 1 次（1 人），按聊聊 1 次（1 人），每 10 次抽卡 10.0'),'chat report '+b.ctx.chatReport());
 
 console.log(n+' tests, '+bad+' failed');

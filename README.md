@@ -12,7 +12,10 @@
 | `/抽卡` | 今日運勢。每人每天一張，不扣次數；當天再問會看到同一張 |
 | `/抽卡 問題` | 簡短解讀，每日免費 3 次（次數可調） |
 | `/進階 問題` | 完整解讀：卦象、行動建議、鼓勵、注意事項，每次 1 點 |
-| `/紀錄` | 最近 5 次抽卡，只在一對一聊天提供 |
+| `/合卦`、`/合卦 主題` | 抽自己的一張並產生邀請，朋友抽卡後兩張合看。算發起人一次抽卡，朋友不扣；三天內有效 |
+| `/合卦 #代碼` | 朋友加入，或發起人查看結果 |
+| `/紀錄` | 最近 5 次抽卡與運勢準度，只在一對一聊天提供 |
+| `/回饋 很準／有點準／不準` | 回報昨天的運勢。連續兩天看運勢時，第二天會出現按鈕 |
 | `/圖鑑` | 已收集的六十四卦 |
 | `/歡樂模式` | 只用免費模型 |
 | `/標準模式` | 有設定 Gemini 金鑰時優先用 Gemini，失敗才用免費模型（預設） |
@@ -64,6 +67,7 @@ LINE → Google Apps Script → AI（OpenRouter，或直連 Gemini）
 | `UserPoints` | userId、points、freeTodayUsed、freeDate |
 | `UserPreferences` | UserId、PreferredAgent、LastUpdated、displayName、pictureUrl、statusMessage、language、mode（`fun` 為歡樂模式） |
 | `Journey` | 今日運勢、連續天數、圖鑑，由程式自動建立 |
+| `Ratings`、`Pairs` | 運勢準度、雙人合卦，由程式自動建立 |
 | `Logs` | 執行紀錄，由程式寫入 |
 
 | 參數 | 說明 |
@@ -79,6 +83,10 @@ LINE → Google Apps Script → AI（OpenRouter，或直連 Gemini）
 | `AI_AGENT_1_NAME`、`_PERSONALITY`、`_EMOJI`、`_PORTRAIT`、`_Intro` | 智者設定，編號 1 到 10 |
 | `PAYMENT_URL` | 選填。沒填就不顯示儲值方案 |
 | `CHAT_BOT_ID`、`CHAT_BOT_NAME` | 選填。另一個 LINE 聊天機器人的 ID（含 @）與名稱（預設慧敏）。有填 ID，抽完卡才會出現「想多聊聊這張卡」 |
+
+## 看聊聊按鈕的使用次數
+
+在編輯器執行 `chatReport`，紀錄裡會列出抽卡次數、按「想多聊聊這張卡」的次數和比例。
 
 ## 測試
 
@@ -96,4 +104,4 @@ node tests/bot.test.js
 
 ## 版本
 
-目前版本：**v3.3.0「賁・山下有火」**。每個版本以一卦為代號，完整內容見 [更新紀錄](CHANGELOG.md)。
+目前版本：**v3.4.0「同人・天與火」**。每個版本以一卦為代號，完整內容見 [更新紀錄](CHANGELOG.md)。

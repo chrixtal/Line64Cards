@@ -8,6 +8,8 @@
 // 版本紀錄，最新的放最上面；/版本 指令、卡片頁尾與健康檢查都讀這裡。
 // 代號取自《易經》大象傳：新功能換一卦，只修正錯誤（第三碼）沿用原代號。
 const RELEASES = [
+  { version: '3.4.0', date: '2026-12-30', hexagram: '同人', codename: '天與火', meaning: '志同道合，一起看',
+    notes: ['新增「/合卦」：邀朋友各抽一張，兩張合起來看', '隔天看運勢時，可以回報昨天那張準不準，累積自己的準度紀錄', '修正「給你的話」的小圖示偶爾變成警告符號'] },
   { version: '3.3.0', date: '2026-12-29', hexagram: '賁', codename: '山下有火', meaning: '火光映山，文采煥然',
     notes: ['只輸入「/抽卡」就送上今日運勢，每天一張，不扣次數', '卡片換上夜空鎏金新裝，並畫出卦爻', '新增六十四卦圖鑑，每抽到新卦就點亮一格', '連續七天看運勢，送一點進階點數', '進階解卦加長成六段：處境、行動三步、兩種走法都說清楚', '抽完卡可以按「想多聊聊這張卡」，找慧敏繼續聊'] },
   { version: '3.2.0', date: '2026-12-26', hexagram: '觀', codename: '風行地上', meaning: '風過大地，處處可見',
@@ -36,7 +38,9 @@ const SHEET_NAMES = {
   ADS:         'Ads',
   USERS:       'UserPreferences',
   POINTS:      'UserPoints',
-  JOURNEY:     'Journey'
+  JOURNEY:     'Journey',
+  RATINGS:     'Ratings',
+  PAIRS:       'Pairs'
 };
 
 // AI 重試：依序試 FREE_MODELS 的每個模型，整輪失敗再試一輪；超過時間就停
@@ -344,9 +348,9 @@ function setUserPreference(userId, agentKey, displayName, pictureUrl, statusMess
 // 旅程：今日運勢、連續天數、六十四卦圖鑑
 // ═══════════════════════════════════════════════════════
 
-// Journey 欄位：userId | 日期 | 連續天數 | 卦序 | 正逆位 | 解讀 | 模型 | 已收集卦序
+// Journey 欄位：userId | 日期 | 連續天數 | 卦序 | 正逆位 | 解讀 | 模型 | 已收集卦序 | 待回饋日期 | 待回饋的卦
 // 日期與清單前面加字母，避免試算表自動轉成日期或數字
-const JOURNEY_HEADER = ['userId', 'fortuneDate', 'streak', 'cardNo', 'position', 'text', 'model', 'collected'];
+const JOURNEY_HEADER = ['userId', 'fortuneDate', 'streak', 'cardNo', 'position', 'text', 'model', 'collected', 'askDay', 'askCard'];
 
 function dayKey(offsetDays) {
   return 'D' + Utilities.formatDate(new Date(Date.now() + (offsetDays || 0) * 86400000), 'Asia/Taipei', 'yyyy-MM-dd');
@@ -362,12 +366,12 @@ function journeySheet() {
 }
 
 function getJourney(userId) {
-  const empty = { day: '', streak: 0, cardNo: 0, position: '', text: '', model: '', collected: [] };
+  const empty = { day: '', streak: 0, cardNo: 0, position: '', text: '', model: '', collected: [], askDay: '', askCard: '' };
   try {
     const row = journeySheet().getDataRange().getValues().slice(1).find(r => r[0] === userId);
     if (!row) return empty;
     return { day: row[1], streak: Number(row[2]) || 0, cardNo: Number(row[3]) || 0, position: row[4], text: String(row[5] || ''),
-      model: row[6], collected: (String(row[7] || '').match(/\d+/g) || []).map(Number) };
+      model: row[6], collected: (String(row[7] || '').match(/\d+/g) || []).map(Number), askDay: row[8] || '', askCard: row[9] || '' };
   } catch (err) {
     logToSheet(userId, '', 'Journey Error', '', '', '', '', err.message, 'none');
     return empty;
@@ -379,11 +383,12 @@ function saveJourney(userId, change) {
   try {
     lock.waitLock(5000);
     const j = Object.assign(getJourney(userId), change);
-    const row = [userId, j.day, j.streak, j.cardNo, j.position, safeCell(j.text), safeCell(j.model), 'C' + j.collected.join(',')];
+    const row = [userId, j.day, j.streak, j.cardNo, j.position, safeCell(j.text), safeCell(j.model), 'C' + j.collected.join(','), j.askDay, j.askCard];
     const sheet = journeySheet();
     const index = sheet.getDataRange().getValues().findIndex((r, i) => i > 0 && r[0] === userId);
     if (index > 0) sheet.getRange(index + 1, 1, 1, row.length).setValues([row]);
     else sheet.appendRow(row);
+    sheet.getRange(1, 1, 1, JOURNEY_HEADER.length).setValues([JOURNEY_HEADER]);
     return true;
   } catch (err) {
     logToSheet(userId, '', 'Journey Error', '', '', '', '', err.message, 'none');
@@ -506,6 +511,12 @@ function handleEvent(event, agents, params) {
     case '版本':
       send(ctx, [generateVersionMessage()], text, '版本', params);
       return;
+    case '合卦':
+      handlePair(ctx, text, cmd.arg, agents, params);
+      return;
+    case '回饋':
+      send(ctx, [withQuickReply(generateRatingMessage(ctx, cmd.arg))], text, '回饋', params);
+      return;
     case '聊聊':
       send(ctx, [generateChatMessage(ctx, cmd.arg, params)], text, '聊聊', params);
       return;
@@ -531,7 +542,7 @@ const COMMANDS = {
   '抽卡': '抽卡', '今日運勢': '抽卡', '運勢': '抽卡', '圖鑑': '圖鑑', '進階占卜': '進階', '進階': '進階',
   '點數': '點數', '捐獻': '點數', '付費': '點數', '儲值': '點數',
   '歡樂模式': '歡樂模式', '歡樂': '歡樂模式', '標準模式': '標準模式', '標準': '標準模式', '模式': '模式',
-  '聊聊': '聊聊',
+  '聊聊': '聊聊', '合卦': '合卦', '回饋': '回饋',
   '版本': '版本', '更新紀錄': '版本', 'version': '版本',
   '紀錄': '紀錄', '記錄': '紀錄', '說明': '說明', '幫助': '說明', 'help': '說明'
 };
@@ -673,18 +684,251 @@ function handleFortune(ctx, userMessage, agents, params) {
   if (flex && ai.ok && !ctx.groupId && chatBotId(params)) addChatButton(flex.contents, card);
   const plain = [{ type: 'text',
     text: `🌅 今日運勢\n第 ${card.序號} 卦 ${card.卦名}（${card.正逆位}）\n${card.卦義}\n\n${text}\n\n${note}\n${footnote}` }];
-  const messages = flex ? [flex] : plain;
+  let messages = flex ? [flex] : plain;
   withQuickReply(messages[0]);
+
+  // 昨天有看運勢，才在今天問準不準（只在一對一）
+  const askCard = ai.ok && !again && !ctx.groupId && journey.day === dayKey(-1) && journey.cardNo
+    ? drawCard(params, journey.cardNo, journey.position).卦名 + ' ' + journey.position : '';
+  if (askCard) {
+    const ask = generateAskMessage(askCard);
+    messages = messages.concat(ask);
+    plain.push(ask);
+  }
 
   const delivered = send(ctx, messages, userMessage, '解卦', params, plain);
   if (ai.ok && delivered && !again) {
-    const saved = saveJourney(ctx.userId, { day: today, streak, cardNo: card.序號, position: card.正逆位, text, model: ai.model, collected });
+    const saved = saveJourney(ctx.userId, { day: today, streak, cardNo: card.序號, position: card.正逆位, text, model: ai.model, collected,
+      askDay: askCard ? journey.day : '', askCard });
     if (saved && reward > 0) addPoints(ctx.userId, reward);
   }
   logToSheet(ctx.userId, ctx.groupId, '抽卡-運勢', '今日運勢', '運勢', card.卦名, card.正逆位,
     `連續 ${streak} 天${again ? '（重看）' : ''}${reward ? '，送 ' + reward + ' 點' : ''} | 解讀:${ai.ok ? '成功' : '失敗'} 送達:${delivered ? '成功' : '失敗'}`, ai.model);
 }
 
+
+// ═══════════════════════════════════════════════════════
+// 昨日運勢準度
+// ═══════════════════════════════════════════════════════
+
+const RATINGS = ['很準', '有點準', '不準'];
+
+/** 分頁不存在就建立，第一列是欄名 */
+function dataSheet(name, header) {
+  let sheet = book().getSheetByName(name);
+  if (!sheet) {
+    sheet = book().insertSheet(name);
+    sheet.appendRow(header);
+  }
+  return sheet;
+}
+
+function generateAskMessage(card) {
+  const message = withQuickReply({ type: 'text', text: `🕰️ 昨天的運勢是「${card}」。回頭看，準嗎？` });
+  message.quickReply.items = RATINGS.map(r => ({ type: 'action', action: { type: 'message', label: r, text: `/回饋 ${r}` } }))
+    .concat(message.quickReply.items);
+  return message;
+}
+
+function generateRatingMessage(ctx, arg) {
+  if (ctx.groupId) return { type: 'text', text: '準度回饋只在一對一聊天記錄。' };
+  const rating = String(arg || '').trim();
+  const journey = getJourney(ctx.userId);
+  if (!RATINGS.includes(rating) || !journey.askDay) {
+    return { type: 'text', text: '目前沒有等你回饋的卦。連續兩天看今日運勢，第二天就會問你前一天準不準。' };
+  }
+  dataSheet(SHEET_NAMES.RATINGS, ['time', 'userId', 'fortuneDate', 'card', 'rating'])
+    .appendRow([new Date(), ctx.userId, journey.askDay, journey.askCard, rating]);
+  saveJourney(ctx.userId, { askDay: '', askCard: '' });
+  return { type: 'text', text: `記下了：「${journey.askCard}」${rating}。\n\n${accuracySummary(ctx.userId)}` };
+}
+
+function accuracySummary(userId) {
+  const sheet = book().getSheetByName(SHEET_NAMES.RATINGS);
+  if (!sheet) return '';
+  const mine = sheet.getDataRange().getValues().slice(1).filter(r => r[1] === userId);
+  if (!mine.length) return '';
+  return `🎯 運勢準度（共 ${mine.length} 次）\n` + RATINGS.map(k => `${k} ${mine.filter(r => r[4] === k).length}`).join('　');
+}
+
+// ═══════════════════════════════════════════════════════
+// 雙人合卦
+// ═══════════════════════════════════════════════════════
+
+// Pairs 欄位：代碼 | 日期 | 發起人 | 發起人的卦 | 主題 | 朋友 | 朋友的卦 | 解讀 | 模型
+const PAIR_HEADER = ['code', 'day', 'hostId', 'hostCard', 'topic', 'guestId', 'guestCard', 'text', 'model'];
+const PAIR_DAYS = 3;          // 邀請幾天內有效
+const PAIR_TOPIC_CHARS = 60;
+
+function findPair(code) {
+  const sheet = dataSheet(SHEET_NAMES.PAIRS, PAIR_HEADER);
+  const data = sheet.getDataRange().getValues();
+  const index = data.findIndex((r, i) => i > 0 && r[0] === 'P' + code);
+  if (index < 0) return null;
+  const row = data[index];
+  return { sheet, rowIndex: index + 1, day: row[1], hostId: row[2], hostCard: String(row[3]), topic: String(row[4] || ''),
+    guestId: row[5] || '', guestCard: String(row[6] || ''), text: String(row[7] || ''), model: row[8] || '' };
+}
+
+/** 卡片存成「卦序 正逆位」，要顯示時再取回整張卡 */
+function savedCard(params, value) {
+  const [no, position] = value.split(' ');
+  return drawCard(params, Number(no), position);
+}
+
+/** 機器人自己的 LINE ID（@ 開頭），用來組邀請連結 */
+function ownBotId(params) {
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('botId');
+  if (hit) return hit;
+  try {
+    const res = UrlFetchApp.fetch('https://api.line.me/v2/bot/info',
+      { muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + params.LINE_CHANNEL_ACCESS_TOKEN } });
+    const id = JSON.parse(res.getContentText()).basicId || '';
+    if (id) cache.put('botId', id, 21600);
+    return id;
+  } catch (err) {
+    logToSheet('System', '', 'LINE Error', '', 'info', '', '', err.message, 'LINE API');
+    return '';
+  }
+}
+
+function handlePair(ctx, userMessage, arg, agents, params) {
+  if (ctx.groupId) {
+    send(ctx, [{ type: 'text', text: '合卦請私訊我「/合卦」，再把邀請傳給朋友。' }], userMessage, '合卦', params);
+    return;
+  }
+  const code = (String(arg).match(/^[#＃]\s*([A-Za-z0-9]{6})$/) || [])[1];
+  if (code) joinPair(ctx, userMessage, code.toUpperCase(), agents, params);
+  else createPair(ctx, userMessage, String(arg).replace(/\s+/g, ' ').trim().substring(0, PAIR_TOPIC_CHARS), agents, params);
+}
+
+/** 發起：抽自己的一張，算一次抽卡（免費次數用完才扣點） */
+function createPair(ctx, userMessage, topic, agents, params) {
+  const agent = agents[getUserPreference(ctx.userId)] || agents[Object.keys(agents)[0]];
+  const { points, freeTodayUsed } = getUserPoints(ctx.userId, params);
+  const useFree = freeTodayUsed < params.FREE_DAILY;
+  if (!useFree && points < params.PAID_PER_READ) {
+    send(ctx, [generateUpgradeHint(agent, params)], userMessage, '點數不足', params);
+    return;
+  }
+  const botId = ownBotId(params);
+  if (!botId) {
+    send(ctx, [{ type: 'text', text: '合卦暫時開不起來，請稍後再試。' }], userMessage, '合卦', params);
+    return;
+  }
+
+  const letters = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  let code = '';
+  do {
+    code = Array.from({ length: 6 }, () => letters[Math.floor(Math.random() * letters.length)]).join('');
+  } while (findPair(code));
+
+  const card = drawCard(params);
+  dataSheet(SHEET_NAMES.PAIRS, PAIR_HEADER)
+    .appendRow(['P' + code, dayKey(), ctx.userId, `${card.序號} ${card.正逆位}`, safeCell(topic), '', '', '', '']);
+  const delivered = send(ctx, [withQuickReply(generateInviteMessage(card, code, topic, botId))], userMessage, '解卦', params,
+    [{ type: 'text', text: `合卦邀請已建立。請朋友加我好友 ${botId}，再傳「/合卦 #${code}」。\n你抽到 ${card.卦名}（${card.正逆位}）` }]);
+  if (delivered) {
+    consumeUsage(ctx.userId, useFree ? 'free' : 'paid', params);
+    saveJourney(ctx.userId, { collected: withCard(getJourney(ctx.userId).collected, card.序號) });
+  }
+  logToSheet(ctx.userId, '', '合卦-發起', topic, '合卦', card.卦名, card.正逆位, delivered ? '送達' : '送出失敗', 'none');
+}
+
+/** 朋友加入：抽第二張並合看。發起人再輸入同一個代碼就能看結果，不耗推播 */
+function joinPair(ctx, userMessage, code, agents, params) {
+  const say = text => send(ctx, [withQuickReply({ type: 'text', text })], userMessage, '合卦', params);
+  const lock = LockService.getScriptLock();
+  let pair, isHost;
+  // 先佔住朋友的位置，避免兩個人同時加入
+  try {
+    lock.waitLock(5000);
+    pair = findPair(code);
+    isHost = !!pair && pair.hostId === ctx.userId;
+    const open = pair && Array.from({ length: PAIR_DAYS }, (_, i) => dayKey(-i)).includes(pair.day);
+    if (pair && !isHost && !pair.guestId && open) {
+      pair.sheet.getRange(pair.rowIndex, 6).setValue(ctx.userId);
+      SpreadsheetApp.flush();   // 放開鎖之前先寫進去，下一個人才讀得到
+    }
+    else if (pair && !pair.text && !open) pair = null;
+  } finally {
+    lock.releaseLock();
+  }
+
+  if (!pair) return say('找不到這個合卦，或已經超過三天。輸入「/合卦」可以重新發起。');
+  if (!isHost && pair.guestId && pair.guestId !== ctx.userId) return say('這個合卦已經有另一位朋友加入了。輸入「/合卦」發起你自己的。');
+  const hostCard = savedCard(params, pair.hostCard);
+  const agent = agents[getUserPreference(pair.hostId)] || agents[Object.keys(agents)[0]];
+  if (pair.text) {
+    return void send(ctx, pairMessages(agent, hostCard, savedCard(params, pair.guestCard), pair.topic, pair.text, pair.model, isHost),
+      userMessage, '解卦', params);
+  }
+  if (isHost) return say(`還在等朋友抽卡。朋友傳「/合卦 #${code}」之後，你再傳一次就看得到結果。`);
+  if (pair.guestId) return say('解讀正在準備中，請過一分鐘再傳一次。');
+
+  showLoading(ctx, params);
+  const card = drawCard(params);
+  const ai = getAIInterpretation(pair.topic, hostCard, agent, 'pair', params, getUserMode(ctx.userId) === 'fun', card);
+  if (!ai.ok) {
+    pair.sheet.getRange(pair.rowIndex, 6).setValue('');
+    return say(`${agent.name} 這次沒有回應，請稍後再傳一次「/合卦 #${code}」。`);
+  }
+  pair.sheet.getRange(pair.rowIndex, 7, 1, 3).setValues([[`${card.序號} ${card.正逆位}`, safeCell(ai.text), ai.model]]);
+  const messages = pairMessages(agent, hostCard, card, pair.topic, ai.text, ai.model, false);
+  const delivered = send(ctx, messages, userMessage, '解卦', params,
+    [{ type: 'text', text: `🤝 合卦\n${hostCard.卦名}（${hostCard.正逆位}）× ${card.卦名}（${card.正逆位}）\n\n${ai.text}` }]);
+  if (delivered) saveJourney(ctx.userId, { collected: withCard(getJourney(ctx.userId).collected, card.序號) });
+  logToSheet(ctx.userId, '', '合卦-加入', pair.topic, '合卦', card.卦名, card.正逆位, delivered ? '送達' : '送出失敗', ai.model);
+}
+
+function generateInviteMessage(card, code, topic, botId) {
+  const t = THEMES.card_luxe;
+  const command = `/合卦 #${code}`;
+  const invite = `我在易靈子抽了一張卦，想跟你合看。\n① 加好友：https://line.me/R/ti/p/${encodeURIComponent(botId)}\n② 傳這句話給它：${command}`;
+  const line = (text, extra) => Object.assign({ type: 'text', text, wrap: true, size: 'sm', color: t.text, margin: 'md' }, extra);
+  const button = (label, action) => ({ type: 'button', style: 'primary', color: '#8A6D3B', height: 'sm', action: Object.assign({ label }, action) });
+  return {
+    type: 'flex', altText: `合卦邀請：你抽到 ${card.卦名}（${card.正逆位}）`,
+    contents: {
+      type: 'bubble',
+      styles: { body: { backgroundColor: t.top }, footer: { backgroundColor: t.bottom } },
+      hero: { type: 'image', url: card.圖片URL, size: 'full', aspectMode: 'cover', aspectRatio: '3:4' },
+      body: { type: 'box', layout: 'vertical', contents: [
+        line(`你抽到 ${card.卦名}（${card.正逆位}）`, { size: 'lg', weight: 'bold', color: t.gold }),
+        line('把邀請傳給一位朋友，對方抽卡後，兩張會合起來解讀。三天內有效。'),
+        ...(topic ? [line(`一起問：${topic}\n（朋友看得到這句）`)] : []),
+        line(`代碼 #${code}`, { color: t.dim })
+      ] },
+      footer: { type: 'box', layout: 'vertical', spacing: 'sm', contents: [
+        button('傳給朋友', { type: 'uri', uri: 'https://line.me/R/share?text=' + encodeURIComponent(invite) }),
+        button('看結果', { type: 'message', text: command })
+      ] }
+    }
+  };
+}
+
+function pairMessages(agent, hostCard, guestCard, topic, text, model, isHost) {
+  const t = THEMES.card_luxe;
+  const side = (who, card) => ({ type: 'box', layout: 'vertical', flex: 1, spacing: 'sm', contents: [
+    { type: 'image', url: card.圖片URL, size: 'full', aspectMode: 'cover', aspectRatio: '3:4' },
+    { type: 'text', text: who, size: 'xxs', color: t.dim, align: 'center' },
+    { type: 'text', text: `${card.卦名}（${card.正逆位}）`, size: 'sm', weight: 'bold', color: t.gold, align: 'center' }] });
+  return [withQuickReply({
+    type: 'flex', altText: `合卦結果：${hostCard.卦名} × ${guestCard.卦名}`,
+    contents: { type: 'bubble', size: 'mega', body: { type: 'box', layout: 'vertical', paddingAll: '20px',
+      background: { type: 'linearGradient', angle: '180deg', startColor: t.top, endColor: t.bottom },
+      contents: [
+        { type: 'text', text: '雙人合卦', size: 'xl', weight: 'bold', color: t.gold, align: 'center' },
+        ...(topic ? [{ type: 'text', text: topic, size: 'xs', color: t.text, align: 'center', wrap: true, margin: 'sm' }] : []),
+        { type: 'box', layout: 'horizontal', spacing: 'md', margin: 'lg',
+          contents: [side(isHost ? '你' : '朋友', hostCard), side(isHost ? '朋友' : '你', guestCard)] },
+        ...interpretationBlocks(text, t),
+        { type: 'text', text: `${agent.emoji} ${agent.name}・${modelLabel(model)}\nv${BOT_VERSION} ${releaseName(RELEASES[0])}`,
+          size: 'xxs', color: t.dim, align: 'center', wrap: true, margin: 'lg' }
+      ] } }
+  })];
+}
 
 // ═══════════════════════════════════════════════════════
 // AI 解讀
@@ -694,7 +938,7 @@ function handleFortune(ctx, userMessage, agents, params) {
  * 取得 AI 解讀。回傳 { ok, text, model }。
  * 依序嘗試各模型：忙線、下架、空白回答或非中文回答都換下一個。
  */
-function getAIInterpretation(question, card, agent, mode, params, isFun) {
+function getAIInterpretation(question, card, agent, mode, params, isFun, friendCard) {
   const isPaid = mode === 'paid';
 
   const freePrompt = `
@@ -754,6 +998,23 @@ function getAIInterpretation(question, card, agent, mode, params, isFun) {
 只輸出解讀內容，不要說明思考過程。不預言疾病、災禍或投資結果。
 `;
 
+  const pairPrompt = friendCard ? `
+兩個朋友各抽了一張卦，請把兩張合起來看。${question ? '他們想一起問：' + question : '沒有指定問題，請看兩人最近的相處與互相照應。'}
+甲（發起人）：${card.卦名}（${card.正逆位}） 靈獸：${card.靈獸} 卦義：${card.卦義}
+乙（朋友）：${friendCard.卦名}（${friendCard.正逆位}） 靈獸：${friendCard.靈獸} 卦義：${friendCard.卦義}
+
+你是【${agent.fullName || agent.name}】，${agent.personality}
+
+請用台灣慣用的繁體中文，以角色口吻解讀，全文 200 到 350 字。
+依序寫四段，每段第一行只放小標題（照抄），內容從下一行開始：
+🤝 合起來看
+🅰️ 發起人這一面
+🅱️ 朋友這一面
+🧭 一起做一件事
+禁用 Markdown，勿透露字數限制。不要猜測兩人的關係，不要下「適不適合、會不會分開」這類斷言。
+只輸出解讀內容，不要說明思考過程。涉及健康、法律或投資時，提醒對方請教專業人士。
+` : '';
+
   // 歡樂模式只用 FREE_MODELS；標準模式有 Gemini 金鑰時優先用 Gemini，失敗才退回免費模型
   const models  = (params.GEMINI_API_KEY && !isFun ? [params.GEMINI_MODEL || 'gemini-3.1-flash-lite'] : [])
     .concat(agent.model, params.FREE_MODELS).filter((m, i, all) => m && all.indexOf(m) === i);
@@ -763,8 +1024,8 @@ function getAIInterpretation(question, card, agent, mode, params, isFun) {
     if (round > 0) Utilities.sleep(1500);
     for (const model of models) {
       if (Date.now() - started > AI_TIME_BUDGET_MS) return { ok: false, text: '', model };
-      const result = askModel(model, agent.personality, mode === 'fortune' ? fortunePrompt : isPaid ? paidPrompt : freePrompt,
-        isPaid ? params.PAID_MAX_TOKENS : params.FREE_MAX_TOKENS, isPaid ? 0.75 : 0.85, params);
+      const result = askModel(model, agent.personality, mode === 'pair' ? pairPrompt : mode === 'fortune' ? fortunePrompt : isPaid ? paidPrompt : freePrompt,
+        isPaid || mode === 'pair' ? params.PAID_MAX_TOKENS : params.FREE_MAX_TOKENS, isPaid ? 0.75 : 0.85, params);
       logToSheet('System', '', result.text ? 'AI OK' : 'AI Retry', question, '', card.卦名, card.正逆位,
         `${Math.round((Date.now() - started) / 1000)} 秒 | ${result.detail}`, result.model);
       if (result.text) return { ok: true, text: result.text, model: result.model };
@@ -815,8 +1076,18 @@ function isChineseAnswer(text) {
   return zh >= 20 && zh / (zh + en) >= 0.6;
 }
 
+// 小標題固定配的圖示。模型偶爾會換圖示（例如「給你的話」變成警告符號），這裡統一改回來
+const HEADING_ICONS = { 卦象全貌: '🔮', 你現在的處境: '🪞', 行動三步: '🧭', 兩種走法: '🔀', 要避開的: '⚠️', 給你的話: '🌱',
+  今日基調: '🔮', 適合做的事: '🧭', 留意: '🌱', 合起來看: '🤝', 發起人這一面: '🅰️', 朋友這一面: '🅱️', 一起做一件事: '🧭' };
+
+function fixHeadingIcons(text) {
+  const titles = Object.keys(HEADING_ICONS).join('|');
+  const re = new RegExp('^[ \\t]*(?:[\\p{Extended_Pictographic}\\u{1F170}\\u{1F171}\\uFE0F\\u200D][ \\t]*)+(' + titles + ')(?=$|[：: \\t])', 'gmu');
+  return text.replace(re, (_, title) => HEADING_ICONS[title] + ' ' + title);
+}
+
 function cleanAIText(content) {
-  return String(content || '')
+  return fixHeadingIcons(String(content || ''))
     .replace(/<think>[\s\S]*?(<\/think>|$)/gi, '')
     .replace(/\*\*|__|`/g, '')
     .replace(/^#+\s*/gm, '')
@@ -1157,7 +1428,7 @@ function showLoading(ctx, params) {
 
 function withQuickReply(message) {
   message.quickReply = {
-    items: [['🌅 今日運勢', '/抽卡'], ['🀄 圖鑑', '/圖鑑'], ['📜 紀錄', '/紀錄'], ['🏛️ 換智者', '/召喚'], ['🎛️ 模式', '/模式'], ['🌟 點數', '/點數'], ['❓ 說明', '/說明']]
+    items: [['🌅 今日運勢', '/抽卡'], ['🤝 合卦', '/合卦'], ['🀄 圖鑑', '/圖鑑'], ['📜 紀錄', '/紀錄'], ['🏛️ 換智者', '/召喚'], ['🎛️ 模式', '/模式'], ['🌟 點數', '/點數'], ['❓ 說明', '/說明']]
       .map(([label, text]) => ({ type: 'action', action: { type: 'message', label, text } }))
   };
   return message;
@@ -1272,7 +1543,7 @@ function generateHelpMessage(params, isWelcome) {
     type: 'text',
     text: (isWelcome ? '🔮 歡迎來到易靈子！先用「/召喚」選一位智者，再把心裡的問題交給六十四卦。\n\n' : '📌 易靈子使用說明\n\n') +
           `/召喚　選擇智者\n/抽卡　今日運勢，每天一張\n/抽卡 問題　簡短解讀，每日免費 ${params.FREE_DAILY} 次\n` +
-          `/進階 問題　完整解讀，每次 ${params.PAID_PER_READ} 點\n/紀錄　最近 5 次抽卡\n/圖鑑　收集到的六十四卦\n/歡樂模式　只用免費模型\n/標準模式　優先用較穩定的模型\n/點數　查看餘額\n/版本　更新紀錄\n\n` +
+          `/進階 問題　完整解讀，每次 ${params.PAID_PER_READ} 點\n/合卦　邀朋友各抽一張一起看\n/紀錄　最近 5 次抽卡與準度\n/圖鑑　收集到的六十四卦\n/歡樂模式　只用免費模型\n/標準模式　優先用較穩定的模型\n/點數　查看餘額\n/版本　更新紀錄\n\n` +
           '你的提問會送給 AI 解讀並留下紀錄，請不要輸入個人機密。\n占卜僅供娛樂與自我反思，重要決定請諮詢專業人士。\n\n' +
           `目前版本 v${BOT_VERSION} ${releaseName(RELEASES[0])}`
   };
@@ -1292,11 +1563,12 @@ function generateHistoryMessage(ctx) {
   const rows = book().getSheetByName(SHEET_NAMES.LOGS).getDataRange().getValues()
     .filter(r => r[1] === ctx.userId && String(r[3]).startsWith('抽卡-')).slice(-5).reverse();
   if (rows.length === 0) return { type: 'text', text: '還沒有抽卡紀錄。輸入「/抽卡 你的問題」試試看。' };
+  const accuracy = accuracySummary(ctx.userId);
   return {
     type: 'text',
     text: '📜 最近抽過的卦\n\n' + rows.map(r =>
       `${Utilities.formatDate(new Date(r[0]), 'Asia/Taipei', 'MM/dd HH:mm')}　${r[6]}（${r[7]}）\n${String(r[4]).substring(0, 40)}`
-    ).join('\n\n')
+    ).join('\n\n') + (accuracy ? '\n\n' + accuracy : '')
   };
 }
 
@@ -1549,7 +1821,7 @@ function generateAlbumMessage(journey) {
 function interpretationBlocks(text, theme) {
   const blocks = [];
   String(text || '').split('\n').map(l => l.trim()).filter(Boolean).forEach(line => {
-    const m = line.match(/^((?:🔮|🪞|🧭|🔀|🌱|⚠️?)\s*[^：:\n]{0,10})[：:]?\s*(.*)$/u);
+    const m = line.match(/^((?:🔮|🪞|🧭|🔀|🌱|🤝|🅰️?|🅱️?|⚠️?)\s*[^：:\n]{0,10})[：:]?\s*(.*)$/u);
     if (m) {
       blocks.push({ type: 'text', text: m[1].trim(), wrap: true, size: 'sm', weight: 'bold', color: theme.gold, margin: 'lg' });
       if (!m[2]) return;
@@ -1710,6 +1982,24 @@ function getColorForHexagram(hexagram) {
 
 
 /**
+ * 「想多聊聊這張卡」點擊統計：在編輯器選這個函式按「執行」。
+ * 分母是上線後一對一且成功送達的抽卡，分子是按鈕送出的「/聊聊 卦名 正逆位」。含輪替出去的 Logs_ 分頁。
+ */
+function chatReport() {
+  const since = new Date('2026-12-29T00:00:00+08:00');
+  const rows = book().getSheets().filter(s => /^Logs(_|$)/.test(s.getName()))
+    .flatMap(s => s.getDataRange().getValues()).filter(r => r[0] instanceof Date && r[0] >= since);
+  const draws = rows.filter(r => /^抽卡-/.test(r[3]) && !r[2] && /解讀:成功 送達:成功/.test(r[8]));
+  const clicks = rows.filter(r => r[3] === 'Reply' && !r[2] && r[5] === '聊聊' && /^[/／]\s*聊聊\s*\S/.test(r[4]));
+  const users = list => new Set(list.map(r => r[1])).size;
+  const rate = draws.length ? (clicks.length / draws.length * 10).toFixed(1) : '0';
+  const report = `抽卡 ${draws.length} 次（${users(draws)} 人），按聊聊 ${clicks.length} 次（${users(clicks)} 人），` +
+    `每 10 次抽卡 ${rate} 次點擊；目標是 1 次以上`;
+  console.log(report);
+  return report;
+}
+
+/**
  * 部署前檢查：在編輯器選這個函式按「執行」。
  * 用 LINE 的檢查功能確認所有卡片格式，不會發送訊息；另外試跑一次進階解卦，看長度與段落。
  */
@@ -1727,7 +2017,10 @@ function selfCheck() {
     addChatButton(flex.contents, card);
     return [name, withQuickReply(flex)];
   }).concat([['圖鑑', withQuickReply(generateAlbumMessage({ collected: [1, 50, 64], streak: 3, day: dayKey() }))],
-    ['聊聊', generateChatMessage(ctx, '鼎卦 逆位', params)]]);
+    ['聊聊', generateChatMessage(ctx, '鼎卦 逆位', params)],
+    ['準度詢問', generateAskMessage('鼎 逆位')],
+    ['合卦邀請', withQuickReply(generateInviteMessage(card, 'ABC234', '要不要一起創業', ownBotId(params) || '@check'))],
+    ['合卦結果', pairMessages(agent, card, drawCard(params, 1, '正位'), '要不要一起創業', '🤝 合起來看\n測試文字', 'test', true)[0]]]);
   flexes.forEach(([name, message]) => {
     const res = UrlFetchApp.fetch('https://api.line.me/v2/bot/message/validate/reply', {
       method: 'post', contentType: 'application/json', muteHttpExceptions: true,
